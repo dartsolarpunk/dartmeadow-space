@@ -71,6 +71,7 @@ const ok = (c, m) => { n++; if (!c) { fails++; console.log('FAIL ' + m); } };
   ok(/const swellK =/.test(sea) && /const swashK =/.test(sea), 'dm-water-sea vertex displacement tapers swell at shoreline and animates swash');
   ok(/packContourIndices\(/.test(wat), 'dm-water cullTick uses packContourIndices');
   ok(/minH <= 0\.0/.test(pl) && /sh\[v0\] <= 0\.0 \|\| sh\[v2\] <= 0\.0 \|\| sh\[v1\] <= 0\.0/.test(pl), 'dm-planet boolean-subtracts dry triangles from curved sea tiles');
+  ok(!/F\.heightAt\(/.test(pl) && /sh\[v\] = F\.height\(dir\[0\], dir\[1\], dir\[2\], spacing\)/.test(pl), 'dm-planet sea contour uses PlanetField.height(dx, dy, dz, spacing)');
 
   ok(/const MC_HOLE=\{c:null,half:null\};/.test(html), 'index.html declares MC_HOLE');
   ok(/PW\.ground\.group\.position\.y=0;/.test(html), 'index.html keeps SkyGround at y=0 (no -0.35 double-stack)');

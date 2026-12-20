@@ -510,7 +510,7 @@
       const ss = Math.max(4, seg >> 1), S2 = ss + 1, sp = new Float32Array(S2 * S2 * 3), sh = new Float32Array(S2 * S2), sidx = [];
       for (let j = 0; j < S2; j++) for (let i = 0; i < S2; i++) {
         faceDir(n.f, n.u0 + i * n.size / ss, n.v0 + j * n.size / ss, dir);
-        const v = j * S2 + i; sh[v] = F.heightAt(dir);
+        const v = j * S2 + i; sh[v] = F.height(dir[0], dir[1], dir[2], spacing);
         sp[v * 3] = dir[0] * R - cx; sp[v * 3 + 1] = dir[1] * R - cy; sp[v * 3 + 2] = dir[2] * R - cz;
       }
       for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) {
