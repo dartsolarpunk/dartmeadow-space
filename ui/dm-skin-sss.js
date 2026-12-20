@@ -403,7 +403,7 @@
     const maps = ensureMicroMaps(THREE);
     if (!maps) return false;
     const T = THREE.TSL;
-    const { Fn, float, vec3, uv, texture, mix, clamp: tClamp, normalize, normalWorld, normalMap, materialColor, materialRoughness, saturate, pow, dot, cameraPosition, positionWorld } = T;
+    const { Fn, float, vec2, vec3, uv, texture, mix, clamp: tClamp, normalize, normalWorld, normalMap, materialColor, materialRoughness, saturate, pow, dot, cameraPosition, positionWorld } = T;
     if (!uv || !texture || !Fn) return false;
     const U = E.u;
 
@@ -447,7 +447,7 @@
           return normalMap(blended.mul(0.5).add(0.5));
         })();
       } else {
-        m.normalNode = normalMap(texture(maps.normal, uv().mul(U.sssMicroScale)), vec3(microStrength, microStrength, float(1.0)));
+        m.normalNode = normalMap(texture(maps.normal, uv().mul(U.sssMicroScale)), vec2(microStrength, microStrength));   // (v388) NormalMapNode scale is vec2 (as ui/dm-bt-pbr.js:210); a vec3 overflowed vec3(n.xy * scale, n.z)
       }
     }
 

@@ -108,6 +108,7 @@ function makeMockNode(tag) {
   return node;
 }
 let disposedTextures = 0;
+const normalMapCalls = [];
 class MockVec3 { constructor(x=0,y=0,z=0){ this.x=x; this.y=y; this.z=z; } set(x,y,z){ this.x=x; this.y=y; this.z=z; return this; } }
 class MockTex { constructor(url){ this.url=url; this.isTexture=true; } dispose(){ disposedTextures++; } }
 class MockMat {
@@ -130,8 +131,8 @@ const mockTHREE = {
     Fn: (fn) => () => fn(),
     uniform: (v) => Object.assign(makeMockNode('u'), { value: v }),
     float: (v) => makeMockNode('f'),
-    vec2: () => makeMockNode('v2'),
-    vec3: () => makeMockNode('v3'),
+    vec2: () => Object.assign(makeMockNode('v2'), { comps: 2 }),
+    vec3: () => Object.assign(makeMockNode('v3'), { comps: 3 }),
     dot: () => makeMockNode('dot'),
     normalize: () => makeMockNode('norm'),
     saturate: () => makeMockNode('sat'),
@@ -143,7 +144,8 @@ const mockTHREE = {
     smoothstep: () => makeMockNode('ss'),
     uv: () => makeMockNode('uv'),
     texture: () => makeMockNode('tex'),
-    normalMap: () => makeMockNode('nmap'),
+    // (v388 regression) r185 NormalMapNode(node, scaleNode) expects a vec2 scale; record every scale argument.
+    normalMap: (node, scale) => { normalMapCalls.push({ scale }); return makeMockNode('nmap'); },
     positionWorld: makeMockNode('pw'),
     cameraPosition: makeMockNode('cp'),
     normalWorld: makeMockNode('nw'),
@@ -180,6 +182,23 @@ ok(Math.abs(E.u.sssDistortion.value - 0.31) < 1e-6 && Math.abs(E.u.sssPower.valu
 CL.setSSS('natural');
 SSS.disposeMicroMaps();
 ok(disposedTextures === 3, 'disposeMicroMaps disposes all 3 shared micro-detail textures');
+
+// 4b. (v388 regression, Watcher NAY on 28ea290) skin WITHOUT a base normal map (Ariel Material_4.001 path) takes the
+//     else branch, which must hand normalMap() a vec2 scale, never a vec3.
+// Ariel's Material_4.001 carries no skin-like name; it classifies as skin through its warm rose KHR_materials_sheen.
+const arielMat = new MockMat('Material_4.001', { sheen: 1, sheenColor: { r: 1.0, g: 0.55, b: 0.40 } });
+const arielSkin = { name: 'Ariel_Body', isMesh: true, geometry: { attributes: {} }, material: arielMat };
+CL.apply({ traverse: (fn) => fn(arielSkin) }, { THREE: mockTHREE, env: 'menu', smooth: false });
+ok(CL.classify({ name: 'Material_4.001', meshName: 'Ariel_Body', sheen: [1.0, 0.55, 0.40], metalness: 0 }) === 'skin',
+  'Ariel Material_4.001 (no base normal map) classifies as skin via sheen');
+ok(!!arielSkin.material.normalNode, 'skin without base normal map receives the micro-detail normalNode');
+const scaled = normalMapCalls.filter((c) => c.scale !== undefined);
+ok(scaled.length >= 1, 'normalMap() called with a scale on the no-base-normal skin path (' + scaled.length + ')');
+ok(scaled.every((c) => c.scale && c.scale.comps === 2), 'every normalMap() scale is vec2 (2 components), not vec3');
+const sssSrcNm = fs.readFileSync(path.join(root, 'ui/dm-skin-sss.js'), 'utf8');
+const nmCalls = [...sssSrcNm.matchAll(/normalMap\(([^;]*?)\)\s*;/g)].map((mm) => mm[1]);
+ok(!nmCalls.some((args) => /,\s*vec3\s*\(/.test(args)), 'ui/dm-skin-sss.js never passes a vec3 scale to normalMap()');
+ok(/normalMap\(texture\(maps\.normal[^\n]*,\s*vec2\(microStrength,\s*microStrength\)\)/.test(sssSrcNm), 'no-base-normal skin path passes vec2(microStrength, microStrength) to normalMap()');
 
 // 5. Micro-detail WebP assets exist & have valid WebP RIFF headers
 for (const f of ['skin_micro_albedo.webp', 'skin_micro_normal.webp', 'skin_micro_rdt.webp']) {
