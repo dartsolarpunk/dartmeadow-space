@@ -183,7 +183,7 @@ if(location.search.indexOf('debug')!==-1){
   // PWA manifest: /manifest.webmanifest (linked in <head>; dark launch screen on Android)
 })();</script>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Rajdhani:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
-<script>/* (v353) build tag: bump together with CACHE_NAME in sw.js (tools/tests/build-tag.js).  Persisted quality records (ui/dm-budget.js, dm-governor.js) are dropped when it changes. */window.DM_BUILD='v388';try{console.log('[DM build] '+window.DM_BUILD);}catch(e){}</script>
+<script>/* (v353) build tag: bump together with CACHE_NAME in sw.js (tools/tests/build-tag.js).  Persisted quality records (ui/dm-budget.js, dm-governor.js) are dropped when it changes. */window.DM_BUILD='v389';try{console.log('[DM build] '+window.DM_BUILD);}catch(e){}</script>
 <script src="ui/dm-time.js?v=97"></script>
 <script src="ui/dm-earth.js?v=292"></script>
 <script src="ui/dm-earth-paint.js?v=290"></script>
@@ -1093,14 +1093,15 @@ body[data-dm-screen]:not([data-dm-screen="flight"]) #dm-flash,body[data-dm-scree
 <script src="ui/dm-necklace-sim.js?v=357" defer></script>
 <script src="ui/dm-charm.js?v=365" defer></script>
 <script src="ui/dm-flash.js?v=387" defer></script>
-<script src="ui/dm-menuscene.js?v=388" defer></script>
-<script src="ui/dm-menuworld.js?v=385" defer></script>   <!-- 3D world behind the character select + studio (hangar bay / observation deck, planet, stars); ?menuscene=off|low -->
-<script src="ui/dm-chars.js?v=387" defer></script>   <!-- character registry + profile (selection / colours / logos); pure data -->
+<script src="ui/dm-menuscene.js?v=389" defer></script>
+<script src="ui/dm-menuworld.js?v=389" defer></script>   <!-- 3D world behind the character select + studio (hangar bay / observation deck, planet, stars); ?menuscene=off|low -->
+<script src="ui/dm-chars.js?v=389" defer></script>   <!-- character registry + profile (selection / colours / logos); pure data -->
 <script src="ui/dm-charpaint.js?v=370" defer></script>   <!-- applies the player's colours / logos to a loaded character (studio + game) -->
-<script src="ui/dm-skin-sss.js?v=388" defer></script>   <!-- real-time WebGPU/TSL subsurface scattering (SSS) & youthful skin micro-detail; ?sss=off|natural|emma|ariel|studio|bunny -->
-<script src="ui/dm-charlook.js?v=388" defer></script>   <!-- the character look: smooth normals, soft sky / rim / matcap light + skin wrap on every pilot, game + studio; ?charlook=off|low|high  ?charenv=analytic|matcap|both -->
+<script src="ui/dm-hybrid-shadows.js?v=389" defer></script>
+<script src="ui/dm-skin-sss.js?v=389" defer></script>   <!-- real-time WebGPU/TSL subsurface scattering (SSS) & youthful skin micro-detail; ?sss=off|natural|emma|ariel|studio|bunny -->
+<script src="ui/dm-charlook.js?v=389" defer></script>   <!-- the character look: smooth normals, soft sky / rim / matcap light + skin wrap on every pilot, game + studio; ?charlook=off|low|high  ?charenv=analytic|matcap|both -->
 <script src="ui/dm-decalflow.js?v=366" defer></script>   <!-- staged logo flow (pending / apply / reset / delete) + placement pad geometry; pure logic -->
-<script src="ui/dm-charselect.js?v=388" defer></script>   <!-- character select cards + one-canvas studio -->
+<script src="ui/dm-charselect.js?v=389" defer></script>   <!-- character select cards + one-canvas studio -->
 <script src="ui/dm-starbubble.js?v=373" defer></script>
 <script src="ui/dm-hazard.js?v=372" defer></script>   <!-- hazard registry + exposure clock + protection LED / crown glow (the protective orb is gone) -->
 <script src="ui/dm-hazardhud.js?v=357" defer></script>   <!-- the hazard band / type / safe-time HUD (only while a hazard is sensed) -->
@@ -3196,7 +3197,12 @@ function _introCovers(){ return INTRO.on&&(INTRO.phase==='play'||INTRO.phase==='
 function _introReadyToFly(){
   try{
     if(!CHAR.loaded||!CHAR.actions||(LOAD_TRACK.steps.boardTemplate||0)<1) return false;
-    return !!(CHAR.actions.walk&&CHAR.actions.skyboard&&CHAR.actions[_boardTransition().clip]);
+    if(!(CHAR.actions.walk&&CHAR.actions.skyboard&&CHAR.actions[_boardTransition().clip])) return false;
+    const M=window.DM_MENUSCENE;
+    if(M&&M._ctx&&M._ctx.duoReady&&!/[?&]intro=solo\b/.test(location.search)&&!M._ctx.duoReady()){
+      if(INTRO.on&&INTRO.t0&&(performance.now()-INTRO.t0)<3500) return false;
+    }
+    return true;
   }catch(e){ return false; }
 }
 const INTRO_HOLD_MAX_MS=15000;   // the fallback hold (assets not ready at the press) never waits longer than this, then the fly-out plays with what exists
@@ -3206,7 +3212,8 @@ function _introOpenGate(){ try{ if(INTRO.gate) INTRO.gate.open(); }catch(e){ con
 function _introSkipTap(e){
   try{
     if(!INTRO.on||INTRO.flown) return false;
-    if(performance.now()-(INTRO.t0v||0)<150) return false;
+    if(performance.now()-(INTRO.t0v||0)<650) return false;
+    if(e&&e.target&&e.target.closest&&e.target.closest('#jots-mode,#resume-btn,#start-btn')) return false;
     if(INTRO.phase!=='hold'&&INTRO.phase!=='play') return false;
     INTRO.skip=true; _introFlown('skip'); return true;
   }catch(err){ console.warn('[intro] skip',err); return false; }
@@ -3226,7 +3233,7 @@ function _introBegin(){
     document.body.appendChild(v); }
   // the veil must not hide the menu it is leaving: it starts transparent (the panels fold away under it) and its backdrop fades in (CSS .iv-instant); the
   // loader UI stays out of sight while the fly-out plays
-  v.className=instant?'iv-go iv-instant':''; v.style.opacity='1'; v.insertBefore(cv,v.firstChild); INTRO.veil=v;
+  cv.style.transition=''; cv.style.opacity='1'; v.className=instant?'iv-go iv-instant':''; v.style.opacity='1'; v.insertBefore(cv,v.firstChild); INTRO.veil=v;
   INTRO.t0v=performance.now(); window._introSkipTap=_introSkipTap;
   // a tap anywhere skips the fly-out straight to the loader / wait phase (the world still has to be built: the loader takes over).
   // pointerdown covers mouse / pen / touch; touchstart is the iOS-Safari belt-and-braces (a throttled first pointer event on a freshly
@@ -3377,7 +3384,7 @@ function _introEnd(){
   if(M&&STATE.screen==='flight'){ clearTimeout(M._dispT); M._dispT=setTimeout(()=>{ if(STATE.screen!=='menu'&&M.dispose&&M._ctx) M.dispose(); },15000); }
 }
 function launchFlight(){
-  const _fromMenu=(STATE.screen==='menu'||STATE.screen==='loading')&&!flightInited;
+  const _fromMenu=(STATE.screen==='menu'||STATE.screen==='loading');
   goScreen('flight');
   if(_fromMenu) _introBegin();
   charOrbitActive = false; // don't let a leftover orbit-view from another scene hijack this camera either
@@ -3422,11 +3429,12 @@ function launchFlight(){
     // this whole block. Unconditional check here instead: on every
     // resume, if she's loaded (or still loading) but not currently
     // mounted, try again.
-    (async()=>{
+    const _resumeGo=()=>(async()=>{
       try{ await ensureAutumnOnBoard('launchFlight-resume'); }catch(e){}
       try{ _riderCheck('launchResume'); }catch(e){}
       try{_startFlightLoop();}catch(e){}
     })();
+    if(INTRO.on&&INTRO.gate&&!INTRO.gate.isOpen) INTRO.gate.run(_resumeGo); else _resumeGo();
     return;
   }
   // Poll until the screen has real pixel dimensions — then init
@@ -3461,6 +3469,7 @@ function returnToMenu(){try{releaseMouseLook();}catch(e){}
     const data=buildSaveData('auto');
     localStorage.setItem('dm_autosave',JSON.stringify(data));
   }catch(e){}
+  try{ if(window.DM_MENUSCENE&&DM_MENUSCENE.introReset) DM_MENUSCENE.introReset(); }catch(e){}
   _gameInProgress=true;
   goScreen('menu');
   toast('☰ Returned to menu — your game is saved & paused');
@@ -12460,14 +12469,20 @@ function buildFlightBoard(){
     _charShadowLight=new THREE.DirectionalLight(0xfff4e0,1.4);
     _charShadowLight.userData.shadowKey=true; _charShadowLight.userData.shadowOnlyLight=true;
     _charShadowLight.castShadow=!!GFX.shadows; _charShadowLight.visible=!!GFX.shadows;
-    _charShadowLight.shadow.mapSize.set(GFX.shadowSize,GFX.shadowSize);
-    _charShadowLight.shadow.camera.near=0.5;
-    _charShadowLight.shadow.camera.far=20;
-    _charShadowLight.shadow.camera.left=-6;
-    _charShadowLight.shadow.camera.right=6;
-    _charShadowLight.shadow.camera.top=6;
-    _charShadowLight.shadow.camera.bottom=-6;
-    _charShadowLight.shadow.bias=-0.0015;
+    if(window.DMHybridShadows&&DMHybridShadows.configureKeyShadow){
+      DMHybridShadows.configureKeyShadow(_charShadowLight,{mapSize:GFX.shadowSize,half:4.5,near:0.5,far:20,bias:-0.00035,normalBias:0.028,radius:2.5});
+      _charShadowLight.castShadow=!!GFX.shadows;
+    } else {
+      _charShadowLight.shadow.mapSize.set(GFX.shadowSize,GFX.shadowSize);
+      _charShadowLight.shadow.camera.near=0.5;
+      _charShadowLight.shadow.camera.far=20;
+      _charShadowLight.shadow.camera.left=-4.5;
+      _charShadowLight.shadow.camera.right=4.5;
+      _charShadowLight.shadow.camera.top=4.5;
+      _charShadowLight.shadow.camera.bottom=-4.5;
+      _charShadowLight.shadow.bias=-0.00035;
+      _charShadowLight.shadow.normalBias=0.028;
+    }
     flightScene.add(_charShadowLight);
     flightScene.add(_charShadowLight.target);
   }
@@ -22569,6 +22584,8 @@ async function loadCharacterAssets(){
   try{ if(window.DMCharPaint&&window.DMChars&&_cd&&!DMChars.isDefaultLook(_cd.look)) DMCharPaint.apply(CHAR.root,_cdef,_cd.look,THREE); }catch(e){ console.warn('[char] look',e); }
   // her bound rest pose (the board stance is solved relative to it)
   CHAR.restPose={}; Object.keys(CHAR.bones).forEach(n=>{ const b=CHAR.bones[n]; CHAR.restPose[n]={p:b.position.clone(),q:b.quaternion.clone(),s:b.scale.clone()}; });
+  try{ if(_cdef&&_cdef.defaultHands){ for(const _hk in _cdef.defaultHands){ const _hb=CHAR.bones[_hk], _hq=_cdef.defaultHands[_hk]; if(_hb&&Array.isArray(_hq)&&_hq.length>=4) _hb.quaternion.set(_hq[0],_hq[1],_hq[2],_hq[3]); } } }catch(e){}
+  try{ if(window.DMHybridShadows) DMHybridShadows.enableCharacterShadows(CHAR.root); }catch(e){}
   try{ if(window.DMCharLook) DMCharLook.apply(CHAR.root,{THREE,env:'game'}); }catch(e){ console.warn('[charlook]',e); }   // (ui/dm-charlook.js) node twins + the character look (materials sync; normal smoothing is time-sliced afterwards); BEFORE the light pass so it sees node materials
   try{ if(window.DMLight&&DMLight.on&&!/[?&]lightchar=0\b/.test(location.search)) DMLight.applyTree(CHAR.root,{}); }catch(e){ console.warn('[light] char',e); }   // (ui/dm-light.js) her materials read the radiance cache + height-cache sun shadow (node twins when needed)
   const _acc=(_cdef&&_cdef.accessories)||{};   // registry: false = this pilot has no such accessory (Ariel-only pieces are skipped, never half-built)
@@ -22768,7 +22785,7 @@ async function loadCharacterAssets(){
   // Strand count by graphics preset — ONLY on Auto (an explicit Low/Medium/High/Ultra pick keeps all
   // 5,665 strands). Guides (the physics) always simulate; this only thins the drawn children.
   const _hairUrl=(_cdef&&_cdef.hair&&_cdef.hair.url)||(CHAR_ASSET_BASE+'ariel_hair_strands.bin'), _hairCfgUrl=_cdef&&_cdef.hair?_cdef.hair.configUrl:null;
-  window.DM_HAIR_MODULE=window.DM_HAIR_MODULE||new URL('./hair_strands.js?v=387',document.baseURI).href;   // one URL for the game and the studio (ui/dm-charselect.js): a single module instance
+  window.DM_HAIR_MODULE=window.DM_HAIR_MODULE||new URL('./hair_strands.js?v=389',document.baseURI).href;   // one URL for the game and the studio (ui/dm-charselect.js): a single module instance
   function _hairStrandFraction(){ try{ const G=window.GFX; if(!G||G.preset!=='auto') return 1; const r=(typeof resolvePreset==='function')?resolvePreset():'medium'; return r==='low'?0.5:(r==='medium'||r==='balanced')?0.75:1; }catch(e){ return 1; } }
   // Real-time strand hair (hair_strands.js + characterassests/ariel_hair_strands.bin). Fails soft: if the
   // module/data is missing or the loaded character is a different file, she simply has no strand hair.

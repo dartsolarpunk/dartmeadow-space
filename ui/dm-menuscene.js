@@ -422,7 +422,7 @@
       /* lights: warm low key (shadowed) + cool rim from the galaxy side + red bounce + panel glow */
       const hemi = new THREE.HemisphereLight(0x2a2048, 0x4a1608, 0.4); scene.add(hemi);
       const key = new THREE.SpotLight(0xff9a62, 5.2, 0, 0.62, 0.85, 0); key.position.set(-4.6, 5.4, 5.0); key.target.position.set(0, 0.55, 0);
-      key.castShadow = true; key.shadow.mapSize.set(sc.shadow, sc.shadow); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.025; key.shadow.camera.near = 2; key.shadow.camera.far = 20;
+      if (window.DMHybridShadows && window.DMHybridShadows.configureKeyShadow) window.DMHybridShadows.configureKeyShadow(key, { mapSize: sc.shadow, bias: -0.00032, normalBias: 0.026, near: 2, far: 20, radius: 2.5 }); else { key.castShadow = true; key.shadow.mapSize.set(sc.shadow, sc.shadow); key.shadow.bias = -0.00032; key.shadow.normalBias = 0.026; key.shadow.camera.near = 2; key.shadow.camera.far = 20; }
       scene.add(key, key.target);
       const rim = new THREE.DirectionalLight(0x7a9cff, 2.2); rim.position.set(5.5, 3.2, -6.0); scene.add(rim);
       const fill = new THREE.DirectionalLight(0xffc7a0, 0.9); fill.position.set(2.0, 1.6, 7.0); scene.add(fill);
@@ -700,7 +700,8 @@
         const fw = (f, sd) => { const w = h.localToWorld(new THREE.Vector3(sd, 0, f)); return [w.x, w.z]; };
         const up = onRock(fw, 0.34, -0.14, toR, 0.095);   // her ankles are 9.5 cm (Ariel 10.5 with the shoe); both feet on the rock (see onRock)
         const dn = onRock(fw, 0.62, 0.16, toR, 0.095);
-        const X = { id: def.id, def, holder: h, root: r, bones: bn, rest: rs, C: Cb, P: Pb, hipsRoot: hr, ankleUp: up, ankleDown: dn, mir: -1, handDown: false, hair: null };
+        const initHands = def && def.defaultHands ? (() => { const m = {}; for (const k in def.defaultHands) { const q = def.defaultHands[k]; if (Array.isArray(q) && q.length >= 4) m[k] = new THREE.Quaternion(q[0], q[1], q[2], q[3]); } return m; })() : null;
+        const X = { id: def.id, def, holder: h, root: r, bones: bn, rest: rs, C: Cb, P: Pb, hipsRoot: hr, ankleUp: up, ankleDown: dn, mir: -1, handDown: false, hands: initHands, hair: null };
         (async () => { try {
           const [mod, buf, cfg] = await Promise.all([import('../hair_strands.js'), fetch(def.hair.url).then(rr => { if (!rr.ok) throw new Error('hair ' + rr.status); return rr.arrayBuffer(); }),
             def.hair.configUrl ? fetch(def.hair.configUrl).then(rr => rr.ok ? rr.json() : null).catch(() => null) : Promise.resolve(null)]);
@@ -838,7 +839,7 @@
         // two real frames), nothing is left to compile: the fly-out starts THIS frame instead of after another compile round-trip
         if (warm) { IN.warmed = null; b.visible = true; IN.on = true; clearAllSeatCols(); return Promise.resolve(true); }
         let pc = null; b.visible = true; try { pc = renderer.compileAsync(scene, camera); } catch (e) { pc = null; } finally { b.visible = false; }
-        return Promise.resolve(pc).catch(() => {}).then(() => { if (!IN.board) return; b.visible = true; IN.on = true; clearAllSeatCols(); });
+        return Promise.race([Promise.resolve(pc).catch(() => {}), new Promise(r => setTimeout(r, 1200))]).then(() => { if (!IN.board) return; b.visible = true; IN.on = true; clearAllSeatCols(); });
       };
       /* ───────────── (t1644u) DUO launch: both pilots, both boards, then the interstellar cargo-bay arrival ─────────────
          Timeline (s, intro clock): 0-3.4 the two boards come in from behind the camera, one past each side of the rock, and settle hovering behind it; each
@@ -1097,7 +1098,7 @@
         // compile both boards (and, a moment later and off the critical path, the bay) before the first fly-in frame
         boards.forEach(b => { b.visible = true; });
         let pc = null; try { pc = renderer.compileAsync(scene, camera); } catch (e) { pc = null; } finally { boards.forEach(b => { b.visible = false; }); }
-        return Promise.resolve(pc).catch(() => {}).then(() => {
+        return Promise.race([Promise.resolve(pc).catch(() => {}), new Promise(r => setTimeout(r, 1200))]).then(() => {
           if (!DU) return;
           boards.forEach(b => { b.visible = true; }); IN.on = true; clearAllSeatCols(); info('duo launch on (' + Math.round(performance.now() - now0) + ' ms)');
           // (v379) the bay AND the riders are compiled for the bay's lights before the switch: v378 compiled only the empty bay, so on a phone both riders'

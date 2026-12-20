@@ -410,14 +410,20 @@
     if (materialColor) {
       const baseCol = m.userData && m.userData.dmCLBaseColor ? m.userData.dmCLBaseColor : materialColor;
       if (m.userData && !m.userData.dmCLBaseColor) m.userData.dmCLBaseColor = baseCol;
+      // (v389) Calibrate skin tone & restore Ariel's natural brightness:
+      // - Normalize microAlb around its linear mean [0.967, 0.948, 0.936] and center micro-cavity around 1.0 so micro-detail never globally darkens skin.
+      // - Ariel's vertex-colored skin (!m.map) gets a gentle restorative lift; Emma's mapped skin gets a subtle warm Nomad-Sculpt tone shift.
+      const isMappedSkin = !!(m.map && m.map.isTexture);
+      const isEmmaSkin = /emma/i.test(m.name || '') || isMappedSkin;
+      const toneGain = isEmmaSkin ? vec3(0.94, 0.87, 0.83) : vec3(1.26, 1.24, 1.22);
       m.colorNode = Fn(() => {
         const mUv = uv().mul(U.sssMicroScale);
-        const microAlb = texture(maps.albedo, mUv).rgb;
+        const microAlb = texture(maps.albedo, mUv).rgb.div(vec3(0.967, 0.948, 0.936));
         const rdtH = texture(maps.rdt, mUv).g;
         const sunWeight = mix(float(0.45), float(1.0), saturate(normalWorld.y.mul(0.5).add(0.5)));
         const albMod = mix(vec3(1.0, 1.0, 1.0), microAlb, saturate(U.sssMicroAlbedo.mul(sunWeight)));
-        const cavity = mix(float(1.0).sub(U.sssDispDepth), float(1.0), rdtH);
-        return baseCol.mul(albMod).mul(cavity);
+        const cavity = tClamp(float(1.0).add(rdtH.sub(0.53).mul(U.sssDispDepth.mul(0.95))), float(0.84), float(1.06));
+        return baseCol.mul(toneGain).mul(albMod).mul(cavity);
       })();
     }
 
