@@ -354,8 +354,10 @@
     c.set(Math.max(c.floorP, classBase()), now(), 'reset'); return true;
   };
   out.force = function (p) { if (S.C) S.C.set(p, now(), 'force'); };
-  out.fast = function () { return S.F && !fastOff && out.on ? S.F.lvl : 0; };   // (v324) fast light-stack guard level 0..3 (see header)
-  out.lvl = function (n) { return out.lv[n] | 0; };
+  function lockedHi() { try { const p = W.GFX && W.GFX.preset; return p === 'high' || p === 'ultra'; } catch (e) { return false; } }
+  out.lockedHi = lockedHi;
+  out.fast = function () { return S.F && !fastOff && out.on && !lockedHi() ? S.F.lvl : 0; };   // (v324) fast light-stack guard level 0..3 (see header)
+  out.lvl = function (n) { return lockedHi() ? 0 : (out.lv[n] | 0); };
   out.emaMs = function () { return S.C ? S.C.ema : 0; };            // (v297) per-frame readers (no object): ui/dm-light.js headroom gate
   out.budgetMs = function () { return S.C ? S.C.budget : TARGET_MS; };
   out.isExhausted = function () { return !!(out.on && S.C && S.C.exhausted); };   // (v339) allocation-free stats().exhausted: every stage the ladder may shed is shed and the frame is still over budget (index.html _presetGovTick)

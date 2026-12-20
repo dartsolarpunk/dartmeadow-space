@@ -505,17 +505,24 @@
     mesh.position.set(cx, cy, cz); mesh.visible = false; mesh.userData.planetTile = true;
     if (this.o.shadows) { mesh.receiveShadow = true; }
     this.group.add(mesh); n.mesh = mesh; this.live++; this.built++;
-    // ocean over any part of the tile below sea level: a curved sea tile
-    if (F.sea && this.seaMat && minH < 0.5) {
-      const ss = Math.max(4, seg >> 1), S2 = ss + 1, sp = new Float32Array(S2 * S2 * 3), sidx = [];
+    // ocean ONLY in terrain depressions at or below sea level (altitude 0): boolean-subtract dry triangles so sea never overlaps land
+    if (F.sea && this.seaMat && minH <= 0.0) {
+      const ss = Math.max(4, seg >> 1), S2 = ss + 1, sp = new Float32Array(S2 * S2 * 3), sh = new Float32Array(S2 * S2), sidx = [];
       for (let j = 0; j < S2; j++) for (let i = 0; i < S2; i++) {
         faceDir(n.f, n.u0 + i * n.size / ss, n.v0 + j * n.size / ss, dir);
-        const v = j * S2 + i; sp[v * 3] = dir[0] * R - cx; sp[v * 3 + 1] = dir[1] * R - cy; sp[v * 3 + 2] = dir[2] * R - cz;
+        const v = j * S2 + i; sh[v] = F.height(dir[0], dir[1], dir[2], spacing);
+        sp[v * 3] = dir[0] * R - cx; sp[v * 3 + 1] = dir[1] * R - cy; sp[v * 3 + 2] = dir[2] * R - cz;
       }
-      for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const v0 = j * S2 + i; sidx.push(v0, v0 + S2, v0 + 1, v0 + 1, v0 + S2, v0 + S2 + 1); }
-      const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setIndex(sidx); sg.computeVertexNormals(); sg.computeBoundingSphere();
-      const sea = new THREE.Mesh(sg, this.seaMat); sea.position.set(cx, cy, cz); sea.visible = false; sea.renderOrder = 1; sea.userData.isWaterSurface = true;
-      this.group.add(sea); n.sea = sea;
+      for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) {
+        const v0 = j * S2 + i, v1 = v0 + 1, v2 = v0 + S2, v3 = v2 + 1;
+        if (sh[v0] <= 0.0 || sh[v2] <= 0.0 || sh[v1] <= 0.0) sidx.push(v0, v2, v1);
+        if (sh[v1] <= 0.0 || sh[v2] <= 0.0 || sh[v3] <= 0.0) sidx.push(v1, v2, v3);
+      }
+      if (sidx.length > 0) {
+        const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setIndex(sidx); sg.computeVertexNormals(); sg.computeBoundingSphere();
+        const sea = new THREE.Mesh(sg, this.seaMat); sea.position.set(cx, cy, cz); sea.visible = false; sea.renderOrder = 1; sea.userData.isWaterSurface = true;
+        this.group.add(sea); n.sea = sea;
+      }
     }
   };
   PlanetLOD.prototype.dispose = function () {

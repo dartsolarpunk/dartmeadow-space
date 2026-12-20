@@ -182,7 +182,7 @@
   // ── materials: the mansion's own texture sets, a private light list, the baked light as emissive fill ───────────────────
   function lightList(c) {
     const PW = c.PW && c.PW(), sc = PW && PW.scene; if (!sc) return null; const a = [];
-    sc.traverse(o => { if (o.isAmbientLight || o.isHemisphereLight || (o.isSpotLight && o.userData && o.userData.dmFlash) || (o.isPointLight && o.name === 'JOTS_NatPool')) a.push(o); });
+    sc.traverse(o => { if (o.isAmbientLight || (o.isSpotLight && o.userData && o.userData.dmFlash) || (o.isPointLight && o.name === 'JOTS_NatPool')) a.push(o); });
     return a.length ? a : null;
   }
   function liveSrc(name) {   // the mansion mesh's CURRENT material (2K upgrade / parallax twins swap it; never keep a texture the mansion has disposed)
@@ -197,7 +197,7 @@
   function buildMats(root, c) {
     const THREE = c.THREE, T = THREE.TSL, node = !!(THREE.MeshStandardNodeMaterial && T && T.uniform && T.diffuseColor);
     S.src = {}; S.rec.group.traverse(o => { if (o.isMesh && o.material && o.material.name && !S.src[o.material.name] && /^ah_(concrete|wood|slate|dark|rock)$/.test(o.material.name)) S.src[o.material.name] = o; });
-    if (!S.fill) S.fill = node ? T.uniform(0.62) : { value: 0.62 };
+    if (!S.fill) S.fill = node ? T.uniform(0.26) : { value: 0.26 };
     const L = lightList(c); S.lightsArr = L; const lights = node && L && T.lights ? T.lights(L) : null;
     const made = {}; S.mats = [];
     root.traverse(o => {
@@ -207,19 +207,19 @@
         if (!made[name]) {
           const s = liveSrc(MATMAP[name]), rock = name === 'uc_rock';
           const m = node ? new THREE.MeshStandardNodeMaterial() : new THREE.MeshStandardMaterial();
-          m.name = name; m.vertexColors = true; m.side = THREE.FrontSide;
+          m.name = name; m.vertexColors = true; m.side = THREE.FrontSide; m.fog = false; m.envMapIntensity = 0.25;
           m.roughness = rock ? 0.9 : (s ? s.roughness : 0.8); m.metalness = rock ? 0 : (s ? Math.min(s.metalness, 0.2) : 0);
           if (s) { m.map = s.map || null; m.normalMap = s.normalMap || null; if (s.normalScale) m.normalScale = s.normalScale.clone(); m.roughnessMap = s.roughnessMap || null; m.metalnessMap = rock ? null : (s.metalnessMap || null); }
           if (node) { m.emissiveNode = T.diffuseColor.rgb.mul(S.fill); if (lights) m.lightsNode = lights; }
-          else { m.emissive = new THREE.Color(0.35, 0.33, 0.3); }
+          else { m.emissive = new THREE.Color(0.16, 0.15, 0.14); }
           m.userData.dmUndercliff = true; made[name] = m; S.mats.push({ m, src: MATMAP[name], rock });
         }
         o.material = made[name];
       } else if (name === 'uc_emit') {
-        if (!made.uc_emit) { const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.85, 0.6).multiplyScalar(2.2) }); m.name = 'uc_emit'; m.toneMapped = true; m.userData.dmUndercliff = true; made.uc_emit = m; S.mats.push({ m, src: null }); }
+        if (!made.uc_emit) { const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.88, 0.68).multiplyScalar(1.35), fog: false }); m.name = 'uc_emit'; m.toneMapped = true; m.userData.dmUndercliff = true; made.uc_emit = m; S.mats.push({ m, src: null }); }
         o.material = made.uc_emit;
       } else if (name === 'meadowlark_body') {
-        const m = o.material; if (!m.userData.dmUcLit) { m.userData.dmUcLit = true; if (node && lights && 'lightsNode' in m) m.lightsNode = lights; if (node && 'emissiveNode' in m && T.materialEmissive) m.emissiveNode = T.materialEmissive.add(T.diffuseColor.rgb.mul(S.fill).mul(0.42)); }
+        const m = o.material; if (!m.userData.dmUcLit) { m.userData.dmUcLit = true; m.fog = false; if ('envMapIntensity' in m) m.envMapIntensity = 0.35; if (node && lights && 'lightsNode' in m) m.lightsNode = lights; if (node && 'emissiveNode' in m && T.materialEmissive) m.emissiveNode = T.materialEmissive.add(T.diffuseColor.rgb.mul(S.fill).mul(0.18)); }
       }
     });
   }
@@ -290,7 +290,7 @@
     for (let s = 0; s < 2; s++) {
       const i = _best[s]; if (i < 0) continue; const b = i * 5, lx = Lt[b], ly = Lt[b + 1], lz = Lt[b + 2];
       _p.x = S.px + lx * S.ct - ly * S.st; _p.z = S.pz - lx * S.st - ly * S.ct; _p.y = S.y0 + lz - 0.3;   // mansion frame -> world (inverse of toLocal)
-      const I = 2.4 * Lt[b + 4] * S.fill.value / 0.62, r = Lt[b + 3];
+      const I = 1.15 * Lt[b + 4] * (S.fill.value / 0.26), r = Math.min(Lt[b + 3], 36);
       if (S.nat[s] === undefined) S.nat[s] = N.request(new THREE.Vector3(_p.x, _p.y, _p.z), 0xffd9a0, I, r); else N.set(S.nat[s], _p, I);
     }
   }

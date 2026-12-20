@@ -41,6 +41,7 @@
   // (v339, Watcher #261 review) while index.html's preset governor has eased this session below the player's pick (gfx.runtimeTier), the scale settled at the
   // eased tier is NOT the pick's settled scale: it was being written under the pick's key ('ultra|...') and the next launch started Ultra pre-shrunk.  Never persisted.
   function eased(gfx) { return !!(gfx && gfx.runtimeTier && gfx.runtimeTier !== gfx.preset); }
+  function lockedHi(gfx) { return !!(gfx && (gfx.preset === 'high' || gfx.preset === 'ultra')); }
   function save(gfx, k) { if (eased(gfx)) return; try { root.localStorage.setItem(KEY, JSON.stringify({ key: devKey(gfx), k: k, t: Date.now(), b: root.DM_BUILD || '' })); } catch (e) {} }
 
   function make(gfx) {
@@ -56,19 +57,21 @@
     const d = r._dr = make(gfx); d.t = now; d.since = now; d.nextEval = now + 2500;
     const sk = loadSaved(gfx); d.saved = sk; d.loaded = true;
     // (t1590, Perf guard #275 F1) a remembered scale from before the tablet floor (v349 slide-shows saved 0.42) never applies below it at boot
-    if (sk < 1) { const k0 = Math.max(sk, minFloor(gfx)); if (k0 < 1) { d.k = k0; d.hold = 5000; try { r.setPixelRatio(basePR * k0); } catch (e) {} } }
+    if (sk < 1 && !lockedHi(gfx)) { const k0 = Math.max(sk, minFloor(gfx)); if (k0 < 1) { d.k = k0; d.hold = 5000; try { r.setPixelRatio(basePR * k0); } catch (e) {} } }
     return d;
   }
   // Warm-up step: apply the remembered scale now, so the drawing-buffer reallocation (and the first render at that size) happens
   // behind the start-up status line instead of on the first visible frame.
   function prime(r, gfx, basePR) {
     if (!r || !gfx || gfx.dynamicRes === false) return false;
+    if (lockedHi(gfx)) return 1;
     if (!r._dr || !r._dr.ring) init(r, gfx, basePR, performance.now());
     return r._dr.k;
   }
 
   function frame(r, gfx, basePR) {
     if (!r || !gfx || gfx.dynamicRes === false) return;
+    if (lockedHi(gfx)) { const d0 = r._dr; if (d0 && d0.k !== 1) { d0.k = 1; d0.since = performance.now(); try { r.setPixelRatio(basePR); } catch (e) {} } return; }
     const now = performance.now();
     let d = r._dr;
     // AR owns the pixel ratio and the rAF while it is active (ui/dm-ar-core.js wraps effectivePixelRatio and pumps XR frames): hands off
@@ -207,5 +210,5 @@
     const r = root.flightRenderer, d = r && r._dr;
     return d && d.ring ? { k: d.k, floor: d.floor, ceil: d.ceil, ref: +d.ref.toFixed(1), changes: d.changes, hold: d.hold, probing: !!d.probe, noGain: d.noGain, saved: d.saved } : null;
   }
-  root.DMGov = { frame: frame, prime: prime, stats: stats, KEY: KEY, minFloor: minFloor };
+  root.DMGov = { frame: frame, prime: prime, stats: stats, KEY: KEY, minFloor: minFloor, lockedHi: lockedHi };
 })(window);

@@ -339,7 +339,7 @@
       const G = (typeof GFX !== 'undefined' && GFX) ? GFX : {};
       const mobile = !!G.isMobile || /Android|iPhone|iPad/i.test(navigator.userAgent || '');
       const lowTier = G.preset === 'low' || (mobile && G.preset === 'auto');
-      const sc = { pr: Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2) * (G.resScale && G.resScale < 1 ? G.resScale : 1), shadow: lowTier ? 1024 : (mobile ? 1536 : 2048), hair: lowTier ? 0.55 : (mobile ? 0.8 : 1), hairTier: (lowTier || mobile) ? 1 : 2 };   // (v379, follows the game default approved by Justin 2026-11-24) menu hair collision: phones / tablets / low tier 1, desktop tier 2; was 0 / 1. The frame-budget ladder still drops hair to tier 0 under load
+      const sc = { pr: Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2) * (G.resScale && G.resScale < 1 ? G.resScale : 1), shadow: lowTier ? 1024 : (mobile ? 1536 : 2048), hair: lowTier ? 0.55 : (mobile ? 0.8 : 1), hairTier: lowTier ? 1 : 2 };   // (v379, follows the game default approved by Justin 2026-11-24) menu hair collision: phones / tablets / low tier 1, desktop tier 2; was 0 / 1. The frame-budget ladder still drops hair to tier 0 under load
       const q = location.search || ''; const qs = (k, d) => { const m = q.match(new RegExp('[?&]' + k + '=([^&]*)')); return m ? decodeURIComponent(m[1]) : d; };
       if (qs('msq', '')) sc.pr = Math.min(sc.pr, parseFloat(qs('msq', '1')) || 1);
       // (t1644u) DUO: Ariel AND Emma sit on the rock together and both fly out on the launch (?intro=solo or ?menuduo=0 = the single-pilot scene / intro)
@@ -349,7 +349,7 @@
 
       /* renderer */
       const forceGL = qs('msgl', '') === '1' || !!window.__MS_FORCE_GL;
-      if (forceGL || window.__MS_DEBUG) { sc.pr = Math.min(sc.pr, 1); sc.shadow = Math.min(sc.shadow, 512); sc.hair = Math.min(sc.hair, 0.55); sc.hairTier = 0; }
+      if (forceGL || window.__MS_DEBUG) { sc.pr = Math.min(sc.pr, 1); sc.shadow = Math.min(sc.shadow, 512); sc.hair = Math.min(sc.hair, 0.55); sc.hairTier = 1; }
       const renderer = new THREE.WebGPURenderer({ canvas: cv, antialias: !lowTier && !forceGL, alpha: true, forceWebGL: forceGL, powerPreference: 'high-performance', preserveDrawingBuffer: !!(forceGL || window.__MS_DEBUG) });
       await renderer.init();
       renderer.setClearColor(0x000000, 0);
@@ -574,7 +574,7 @@
       (async () => { try {
         const [mod, buf] = await Promise.all([import('../hair_strands.js'), fetch(HAIR_URL).then(r => { if (!r.ok) throw new Error('hair ' + r.status); return r.arrayBuffer(); })]);
         if (MS.disposed) return;
-        hair = mod.buildHair({ root, bones, mixer: C.mixer }, THREE, buf, { getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, params: { windGust: 0.15 } });
+        hair = mod.buildHair({ root, bones, mixer: C.mixer }, THREE, buf, { getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15, selfCollision: true } });
         try { if (window.DMMenuWorld && DMMenuWorld.protectHair) DMMenuWorld.protectHair(root); } catch (e) {}
         if (A) { bindSeatCols(A, hair); A.hair = hair; } info('strand hair attached');
       } catch (e) { info('hair not attached:', e && e.message); } })();
@@ -703,7 +703,7 @@
           const [mod, buf, cfg] = await Promise.all([import('../hair_strands.js'), fetch(def.hair.url).then(rr => { if (!rr.ok) throw new Error('hair ' + rr.status); return rr.arrayBuffer(); }),
             def.hair.configUrl ? fetch(def.hair.configUrl).then(rr => rr.ok ? rr.json() : null).catch(() => null) : Promise.resolve(null)]);
           if (MS.disposed || B !== X) return;
-          X.hair = mod.buildHair({ root: r, bones: bn, mixer: Cb.mixer }, THREE, buf, { config: cfg || undefined, character: true, getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, params: { windGust: 0.15 } });
+          X.hair = mod.buildHair({ root: r, bones: bn, mixer: Cb.mixer }, THREE, buf, { config: cfg || undefined, character: true, getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15, selfCollision: true } });
           try { if (window.DMMenuWorld && DMMenuWorld.protectHair) DMMenuWorld.protectHair(r); } catch (e) {}
           bindSeatCols(X, X.hair); info('second pilot hair attached');
         } catch (e) { info('second pilot hair not attached:', e && e.message); } })();

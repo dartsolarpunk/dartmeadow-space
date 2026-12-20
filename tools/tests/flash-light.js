@@ -66,7 +66,7 @@ const src = fs.readFileSync(path.join(root, 'ui/dm-flash.js'), 'utf8');
   ok(L.shadow.bias < 0 && L.shadow.bias > -0.01 && L.shadow.normalBias > 0, 'bias tuned against acne (bias ' + L.shadow.bias + ', normalBias ' + L.shadow.normalBias + ')');
   ok(L.shadow.camera.near >= 0.2 && L.shadow.camera.near <= 1, 'shadow near plane tight (' + L.shadow.camera.near + ' m)');
   { L.shadow.updateMatrices(L); const cam = L.shadow.camera; ok(Math.abs(cam.far - Math.min(F.TIERS.desktop.far, F.PROF.ground.distance)) < 1e-9 && L.distance === F.PROF.ground.distance, 'shadow far = tier reach (' + cam.far + ' m) while the light keeps its own range (' + L.distance + ' m)');
-    ok(Math.abs(cam.fov - 2 * L.angle * L.shadow.focus * 180 / Math.PI) < 1e-6 && L.shadow.focus < 1, 'shadow frustum = the cone x focus (the unshadowed outer halo is the cheap part)'); }
+    ok(Math.abs(cam.fov - 2 * L.angle * L.shadow.focus * 180 / Math.PI) < 1e-6 && L.shadow.focus === 1, 'shadow frustum covers the full spotlight cone (no unshadowed outer halo ring)'); }
   // off: zero work
   F.toggle(false); for (let i = 0; i < 30; i++) F.tick('walk'); ok(L.shadow.needsUpdate === false && S.shUpdates === 0 && F.cone().on === false && L.intensity === 0, 'off: no shadow update, no light (zero cost)');
   // on: desktop updates every frame

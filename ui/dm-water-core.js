@@ -425,7 +425,7 @@
   // carry no water. Heights are sampled on a sub x sub lattice per cell and the MINIMUM kept (conservative: a cell with any low ground stays wet).
   // (t1644 CE-7) 6 m (was 14): the game's relief is compressed (Earth's Kansas plains sit ~13 m up), so 14 m kept the sea sheet under whole lowland continents;
   // swell + swash still reach a few metres and the shore field (exact, near) does the beach itself.  The shader fades over 2 -> 6 m.
-  const COVER_LAND = 6, COVER_FADE = 4;      // a cell whose lowest ground is > COVER_LAND m above the sea cannot show water
+  const COVER_LAND = 2.5, COVER_FADE = 2.5;  // strict sea-level contour: cells > COVER_LAND m above sea level (altitude 0) cannot show water
   function* coverJob(H, cx, cz, N, cell, sub, seaY, out) {
     const x0 = cx - N * cell / 2, z0 = cz - N * cell / 2, st = cell / sub; let t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     for (let j = 0; j < N; j++) {
@@ -446,10 +446,59 @@
     return false;
   }
   // coverage fraction of the shader (mirror): 1 over water, 0 over high ground; v = bilinear mask value
-  const coverAlpha = (v) => 1 - sstep(COVER_LAND - 4, COVER_LAND + COVER_FADE - 4, v);
+  const coverAlpha = (v) => 1 - sstep(0, COVER_LAND, v);
   // which tiles of a tiled clip-map (clipmap(n, c0, levels, T)) are drawn for a focus: returns a Uint8Array flag per tile and the number kept
   function tilesWet(tiles, focus, mask, N, cell, cx, cz, flags, far) {
     let kept = 0; for (let k = 0; k < tiles.length; k++) { const t = tiles[k], sx = Math.floor(focus[0] / t.q) * t.q, sz = Math.floor(focus[1] / t.q) * t.q, w = coverBoxWet(mask, N, cell, cx, cz, sx + t.x0, sx + t.x1, sz + t.z0, sz + t.z1, far); flags[k] = w ? 1 : 0; kept += w ? 1 : 0; } return kept;
+  }
+  // Bilinear height sample from the near cover mask (returns null outside the grid).
+  function maskHeightAt(mask, N, cell, cx, cz, x, z) {
+    if (!mask || !N) return null;
+    const gx = cx - N * cell * 0.5, gz = cz - N * cell * 0.5;
+    const fx = (x - gx) / cell - 0.5, fz = (z - gz) / cell - 0.5;
+    if (fx < 0 || fz < 0 || fx > N - 1 || fz > N - 1) return null;
+    const i0 = fx | 0, j0 = fz | 0, i1 = i0 < N - 1 ? i0 + 1 : i0, j1 = j0 < N - 1 ? j0 + 1 : j0;
+    const tx = fx - i0, tz = fz - j0;
+    const a = mask[j0 * N + i0], b = mask[j0 * N + i1], c2 = mask[j1 * N + i0], d = mask[j1 * N + i1];
+    return a + (b - a) * tx + (c2 - a) * tz + (a - b - c2 + d) * tx * tz;
+  }
+  // Boolean contour subtraction on clip-map triangles: keeps only tiles/triangles intersecting depressions (altitude <= seaMargin).
+  // Tiles fully inside wet basins bulk-copy; coastline-straddling tiles drop every triangle whose 3 vertices sit strictly above seaMargin.
+  function packContourIndices(pos, fullIdx, tiles, flags, focus, mask, N, cell, cx, cz, outIdx, seaMargin) {
+    const margin = seaMargin == null ? 0.25 : seaMargin;
+    const gx = mask && N ? cx - N * cell * 0.5 : 0, gz = mask && N ? cz - N * cell * 0.5 : 0;
+    let o = 0;
+    for (let k = 0; k < tiles.length; k++) {
+      if (!flags[k]) continue;
+      const t = tiles[k];
+      let clipTris = false;
+      const sx = Math.floor(focus[0] / t.q) * t.q, sz = Math.floor(focus[1] / t.q) * t.q;
+      if (mask && N && pos) {
+        const i0 = Math.max(0, Math.floor((sx + t.x0 - gx) / cell)), i1 = Math.min(N - 1, Math.floor((sx + t.x1 - gx) / cell));
+        const j0 = Math.max(0, Math.floor((sz + t.z0 - gz) / cell)), j1 = Math.min(N - 1, Math.floor((sz + t.z1 - gz) / cell));
+        if (i0 <= i1 && j0 <= j1) {
+          let hasDry = false;
+          for (let j = j0; j <= j1 && !hasDry; j++) for (let i = i0; i <= i1; i++) if (mask[j * N + i] > margin) { hasDry = true; break; }
+          clipTris = hasDry;
+        }
+      }
+      if (!clipTris) {
+        outIdx.set(fullIdx.subarray(t.start, t.start + t.count), o);
+        o += t.count;
+      } else {
+        const end = t.start + t.count;
+        for (let idx = t.start; idx < end; idx += 3) {
+          const iA = fullIdx[idx], iB = fullIdx[idx + 1], iC = fullIdx[idx + 2];
+          const hA = maskHeightAt(mask, N, cell, cx, cz, sx + pos[iA * 2], sz + pos[iA * 2 + 1]);
+          const hB = maskHeightAt(mask, N, cell, cx, cz, sx + pos[iB * 2], sz + pos[iB * 2 + 1]);
+          const hC = maskHeightAt(mask, N, cell, cx, cz, sx + pos[iC * 2], sz + pos[iC * 2 + 1]);
+          if (hA === null || hB === null || hC === null || hA <= margin || hB <= margin || hC <= margin) {
+            outIdx[o++] = iA; outIdx[o++] = iB; outIdx[o++] = iC;
+          }
+        }
+      }
+    }
+    return o;
   }
   function sanitizeDepth(d, deepFill) {
     let bad = 0; for (let k = 0; k < d.length; k++) { const v = d[k]; if (!(v > -1e5 && v < 1e5)) { d[k] = deepFill; bad++; } } return bad;
@@ -758,7 +807,7 @@
   const API = {
     VERSION: 1, UNIT_M, G0, TIERS, TIER_ORDER, tierFor, tierBytes, windFor, identityFor, LIQUIDS, boilK,
     bandPlan, buildSpectrum, bakeBand, bakeBandSync, bakeDetail, bakeCaustics, LAYERS, layerUV, heightAt, slopeAt, bilin,
-    clipmap, levelsFor, sheetRim, eikonal, coverJob, coverBoxWet, coverAlpha, tilesWet, COVER_LAND, COVER_FADE, sanitizeDepth, landFade, farFade, shoal, swashProfile, wetStep, Ripples, Wake, Spray,
+    clipmap, levelsFor, sheetRim, eikonal, coverJob, coverBoxWet, coverAlpha, tilesWet, maskHeightAt, packContourIndices, COVER_LAND, COVER_FADE, sanitizeDepth, landFade, farFade, shoal, swashProfile, wetStep, Ripples, Wake, Spray,
     iceLook, bakeCells, worleyId, CURL_NC, CURL_PT, curlCounts, curlShape, curlLUT, curlAmount, curlFronts, curlScratch, curlDetail, gridSample,
     util: { clamp, sstep, mix, hashStr, rng, ndtri, fbm, worley, h2 }
   };

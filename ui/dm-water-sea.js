@@ -112,10 +112,17 @@
       return { h, sl, bore, phi, cm };
     };
 
-    // vertex displacement (High / Ultra): the swell + mid trains within `disp` units, faded to nothing past it so the level seams stay flat there
+    // vertex displacement (tessellation-driven real-time wave & shoreline contour deformation):
+    // open-ocean swell and horizontal Gerstner push taper smoothly to zero as terrain rises to sea level (altitude 0) so waves never punch through dry land,
+    // while shoreline swash waves dynamically wash up against the exact basin perimeter without z-fighting.
     let posNode;
     if (tier.disp > 0) {
-      const R = tier.disp, hz = (xz) => { const sh = shore(xz, true), s = sea(xz, true, F(0), sh), sw = shoreWave(sh); return vec3(s.sl.x.add(sw.sl.x), s.h.add(sw.h), s.sl.y.add(sw.sl.y)); };
+      const R = tier.disp, hz = (xz) => {
+        const sh = shore(xz, true), s = sea(xz, true, F(0), sh), sw = shoreWave(sh);
+        const swellK = hasShore ? mix(F(1.0), smoothstep(-0.1, 2.8, sh.raw), sh.win) : F(1.0);
+        const swashK = hasShore ? mix(F(1.0), smoothstep(U.swashA.add(0.15).negate(), float(0.25), sh.raw), sh.win) : F(1.0);
+        return vec3(s.sl.x.mul(swellK).add(sw.sl.x.mul(swashK)), s.h.mul(swellK).add(sw.h.mul(swashK)), s.sl.y.mul(swellK).add(sw.sl.y.mul(swashK)));
+      };
       const step = aLvl.mul(0.5), e = vec2(aMor.x.mul(step), aMor.y.mul(step)), isEdge = aMor.x.add(aMor.y), vc = hz(xzV);
       const va = hz(xzV.add(e)), vb = hz(xzV.sub(e)), avg = va.add(vb).mul(0.5), v = mix(vc, avg, isEdge);   // outer-edge odd nodes ride the average of their even neighbours: no cracks
       const dist = length(xzV.sub(U.focus)), wgt = float(1.0).sub(smoothstep(R * 0.55, R, dist)).mul(U.disp), chopQ = P.chop * (1 - 0.8 * P.ice);
@@ -158,9 +165,9 @@
     const cUV = xz.sub(vec2(U.coverC.x, U.coverC.y)).div(U.coverC.z).add(0.5), cIn = step(0.0, cUV.x).mul(step(cUV.x, 1.0)).mul(step(0.0, cUV.y)).mul(step(cUV.y, 1.0)).mul(U.coverOn);
     // (t1644 CE-7) past the near grid: the world's contour basin window (ui/dm-water-basin.js via DMWater farTick), not "everything"
     const fUV = xz.sub(vec2(U.coverFC.x, U.coverFC.y)).div(U.coverFC.z).add(0.5), fIn = step(0.0, fUV.x).mul(step(fUV.x, 1.0)).mul(step(0.0, fUV.y)).mul(step(fUV.y, 1.0)).mul(U.coverFOn);
-    const farCover = tex.coverFar ? mix(F(1.0), float(1.0).sub(smoothstep(COVER_LAND - 4, COVER_LAND + COVER_FADE - 4, texture(tex.coverFar, fUV).x)), fIn) : F(1.0);
-    const coarseCover = mix(farCover, float(1.0).sub(smoothstep(COVER_LAND - 4, COVER_LAND + COVER_FADE - 4, texture(tex.cover, cUV).x)), cIn);
-    const nearCover = hasShore ? mix(F(1.0), smoothstep(-3.5, -2.5, sh.raw), sh.win) : F(1.0);
+    const farCover = tex.coverFar ? mix(F(1.0), float(1.0).sub(smoothstep(0.0, COVER_LAND, texture(tex.coverFar, fUV).x)), fIn) : F(1.0);
+    const coarseCover = mix(farCover, float(1.0).sub(smoothstep(0.0, COVER_LAND, texture(tex.cover, cUV).x)), cIn);
+    const nearCover = hasShore ? mix(F(1.0), smoothstep(U.swashA.add(0.15).negate(), float(0.05), sh.raw), sh.win) : F(1.0);
     // (lod-hide) the sheet's outer edge is a circle round the focus (DMWaterCore.sheetRim, Radical Circumference rim): it dissolves across the rim and the
     // sky-ground tiles paint the sea over the same band, so the clip-map's square never shows on the far sea
     const rimK = float(1.0).sub(smoothstep(U.seaRim.x, U.seaRim.y, length(xz.sub(U.focus))));
@@ -279,7 +286,7 @@
     const opBase = Math.max(0.85, o.opacity || 0.82);
     let opacity = clamp(mix(F(0.28), F(opBase), smoothstep(0.0, 9.0, thick)).add(foam.mul(0.6)), 0.0, 1.0).mul(cover);
     if (P.ice > 0.02) opacity = max(opacity, iceM.mul(0.97));
-    if (!o.depthOK) opacity = F(Math.min(0.93, opBase)).add(foam.mul(0.07));
+    if (!o.depthOK) opacity = F(Math.min(0.93, opBase)).add(foam.mul(0.07)).mul(cover);
 
     // view vector, Fresnel sky reflection, subsurface crest tint, sun glint sparkle
     let sunUpL = U.sunUp; try { const DL = W.DMLight, sv = DL && DL.on && DL.sunVisNode ? DL.sunVisNode(T.positionWorld) : null; if (sv) sunUpL = U.sunUp.mul(sv); } catch (e) { }   // (ui/dm-light.js) mountain / cliff / building shadows fall on the sea: glint, subsurface and caustics follow the height-cache sun visibility
@@ -324,7 +331,7 @@
     const win = smoothstep(0.55, 0.78, abs(Vd.y)), underCol = mix(U.deep.mul(0.45), U.scatter.mul(0.25), win.mul(0.5)), underEm = mix(U.deep.mul(0.35), skyColUnder(), win);
     function skyColUnder() { return mix(U.skyHor, U.skyTop, 0.5).mul(0.85); }
     m.colorNode = select(under, underCol, color);
-    m.emissiveNode = select(under, underEm, emissive);
+    m.emissiveNode = select(under, underEm, emissive.mul(smoothstep(0.0, 0.12, cover)));
     m.opacityNode = select(under, F(0.93).mul(cover), opacity);
     const rough = clamp(float(P.rough).add(se.unres.add(0.002).sqrt().mul(1.6)).add(microN.length().mul(0.04)), 0.03, 1.0);
     m.roughnessNode = mix(rough, F(0.85), clamp(foam, 0.0, 1.0)); if (iceRough) m.roughnessNode = mix(m.roughnessNode, iceRough, iceM); if (isLava) m.roughnessNode = F(0.9);

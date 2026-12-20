@@ -1214,7 +1214,63 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
     sp[o] += px; sp[o + 1] += py; sp[o + 2] += pz; sq[o] += px; sq[o + 1] += py; sq[o + 2] += pz;
     return true;
   }
-  // tier 2: neighbouring guides keep a minimum spacing (a fraction of their groom spacing) so clumps do not collapse into one strand when they swing
+  // Spatial hash grid for true strand-to-strand self-collision across ALL clusters (zero per-frame allocation)
+  const SC_BUCKETS = 8192, SC_MASK = SC_BUCKETS - 1;
+  let scHead = null, scNext = null, scCellX = null, scCellY = null, scCellZ = null;
+  function selfCollideSpatial() {
+    if (P.selfCollision === false) return;
+    if (!scHead) {
+      scHead = new Int32Array(SC_BUCKETS);
+      scNext = new Int32Array(G * K);
+      scCellX = new Int32Array(G * K);
+      scCellY = new Int32Array(G * K);
+      scCellZ = new Int32Array(G * K);
+    }
+    const sc = Math.sqrt(hsc2) || 1;
+    const rMin = (P.selfRadius > 0 ? P.selfRadius : P.hairRadius * 1.65) * sc;
+    const rMin2 = rMin * rMin, invC = 1 / Math.max(rMin, 0.008 * sc);
+    const stiff = (P.selfStiffness > 0 && P.selfStiffness <= 1) ? P.selfStiffness : 0.45;
+    scHead.fill(-1);
+    for (let g = 0; g < G; g++) {
+      const gb = g * K;
+      for (let k = 2; k < K; k++) {
+        const id = gb + k, o = id * 3;
+        const ix = Math.floor(sp[o] * invC), iy = Math.floor(sp[o + 1] * invC), iz = Math.floor(sp[o + 2] * invC);
+        scCellX[id] = ix; scCellY[id] = iy; scCellZ[id] = iz;
+        const h = ((ix * 73856093) ^ (iy * 19349663) ^ (iz * 83492791)) & SC_MASK;
+        scNext[id] = scHead[h]; scHead[h] = id;
+      }
+    }
+    for (let g = 0; g < G; g++) {
+      const gb = g * K;
+      for (let k = 2; k < K; k++) {
+        const id = gb + k, o = id * 3;
+        const ax = sp[o], ay = sp[o + 1], az = sp[o + 2];
+        const cx = scCellX[id], cy = scCellY[id], cz = scCellZ[id];
+        for (let dxC = -1; dxC <= 1; dxC++) for (let dyC = -1; dyC <= 1; dyC++) for (let dzC = -1; dzC <= 1; dzC++) {
+          const h = (((cx + dxC) * 73856093) ^ ((cy + dyC) * 19349663) ^ ((cz + dzC) * 83492791)) & SC_MASK;
+          for (let id2 = scHead[h]; id2 >= 0; id2 = scNext[id2]) {
+            if (id2 <= id) continue;
+            const g2 = (id2 / K) | 0;
+            if (g2 === g) continue;
+            const o2 = id2 * 3;
+            const dx = ax - sp[o2], dy = ay - sp[o2 + 1], dz = az - sp[o2 + 2];
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 >= rMin2 || d2 < 1e-12) continue;
+            const rdx = restM[o] - restM[o2], rdy = restM[o + 1] - restM[o2 + 1], rdz = restM[o + 2] - restM[o2 + 2];
+            const rd2 = rdx * rdx + rdy * rdy + rdz * rdz;
+            const effR = rd2 < rMin2 ? Math.sqrt(rd2) * 0.72 : rMin;
+            if (effR <= 1e-4 || d2 >= effR * effR) continue;
+            const d = Math.sqrt(d2), f = (effR - d) * 0.5 * stiff / d;
+            const px = dx * f, py = dy * f, pz = dz * f;
+            sp[o] += px; sp[o + 1] += py; sp[o + 2] += pz; sq[o] += px; sq[o + 1] += py; sq[o + 2] += pz;
+            sp[o2] -= px; sp[o2 + 1] -= py; sp[o2 + 2] -= pz; sq[o2] -= px; sq[o2 + 1] -= py; sq[o2 + 2] -= pz;
+          }
+        }
+      }
+    }
+  }
+  // tier 2 (and tier >= 1 when selfCollision is enabled): neighbouring guides + spatial strand-to-strand self-collision
   function separate() {
     const S = ensureSep(), n = S.n, pa = S.a, pb = S.b, mn = S.min;
     for (let i = 0; i < n; i++) {
@@ -1228,6 +1284,7 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
         sp[b] -= px; sp[b + 1] -= py; sp[b + 2] -= pz; sq[b] -= px; sq[b + 1] -= py; sq[b + 2] -= pz;
       }
     }
+    selfCollideSpatial();
   }
 
   /* ---------------- (v385) dynamic skin collider: the SKINNED scalp triangles that leave the Head frame ----------------
@@ -1708,7 +1765,7 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
     let t = P.collisionTier;
     if (t == null || t === 'auto') { t = 0; if (opts.getCollisionTier) { try { t = +opts.getCollisionTier(); } catch (e) { t = 0; } } }
     t = t > 0 ? Math.min(2, t | 0) : 0;
-    if (t > 0) { const B = (typeof window !== 'undefined') ? window.DMBudget : null; if (B && B.on && B.lvl && B.lvl('hair') >= 1) t = 0; }
+    if (t > 0) { const B = (typeof window !== 'undefined') ? window.DMBudget : null; if (B && B.on && B.lvl) { const lv = B.lvl('hair'); if (lv >= 3) t = 0; else if (lv >= 1 && t > 1) t = 1; } }
     return t;
   }
   function update(dt) {
@@ -1768,7 +1825,7 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
     // collision tier -> active collider set
     { const t = resolveTier();
       if (t !== curTier || CS !== sets[t]) { curTier = t; CS = sets[t]; cols = CS.cols; nCols = CS.n; colBuf = CS.buf; colSph = CS.sph; colHit = CS.hit; }
-      tMrg = t >= 1 && !P.noMargin; tMid = t >= 2 && !P.noMid; tSep = t >= 2 && !P.noSep; stats.tier = t; stats.cols = nCols; stats.boxes = P.noBoxes ? 0 : CS.nb; }
+      tMrg = t >= 1 && !P.noMargin; tMid = t >= 2 && !P.noMid; tSep = (t >= 2 || (t >= 1 && P.selfCollision === true)) && !P.noSep; stats.tier = t; stats.cols = nCols; stats.boxes = P.noBoxes ? 0 : CS.nb; }
     const hrM = P.hairRadius + (tMrg ? mrgMax : 0), nbAct = P.noBoxes ? 0 : CS.nb;
     // colliders -> root-local capsules
     for (let c = 0; c < nCols; c++) {
