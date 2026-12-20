@@ -20,7 +20,7 @@
 (function(){
   'use strict';
   const live=new Set();
-  const lowTier=()=>{ try{ return !!(GFX&&(GFX.preset==='low'||(GFX.isMobile&&GFX.preset!=='high'&&GFX.preset!=='ultra'))); /* a phone set to High/Ultra gets the full shaders */ }catch(e){ return false; } };
+  const starTier=()=>{ try{ if(!GFX) return 'high'; const p=GFX.preset==='auto'?(typeof resolvePreset==='function'?resolvePreset():'medium'):GFX.preset; if(p==='high'||p==='ultra') return 'high'; if(p==='low') return 'low'; return 'medium'; }catch(e){ return 'high'; } };
 
   // blackbody colour (sRGB 0..255) for a temperature in kelvin
   function kelvin(K){
@@ -89,14 +89,16 @@
     let g=float(0.08).add(mott.mul(0.2)).add(mott2.mul(0.12)).add(v1.mul(0.36));
     if(detail){
       const v2=ridge(fl.mul(2.1).add(7.3).add(boil.mul(1.6)),5.0);
-      g=g.add(v2.mul(float(0.14).add(U.fine.mul(0.16))));
+      g=g.add(v2.mul(float(detail==='low'?0.22:0.16).add(U.fine.mul(0.16))));
       if(detail!=='low'){
         const v3=ridge(fl.mul(4.4).add(13.1).sub(boil.mul(2.0)),6.0);
-        g=g.add(v3.mul(U.fine.mul(0.2)));
-        // close up: the finest threads and the molten micro-eddies
-        const v4=ridge(fl.mul(9.5).add(2.9).add(boil.mul(2.6)),6.0);
-        const v5=ridge(fl.mul(20.0).add(5.3).sub(boil.mul(3.0)),7.0);
-        g=g.add(v4.mul(U.micro.mul(0.25))).add(v5.mul(U.micro2.mul(0.3)));
+        g=g.add(v3.mul(float(0.08).add(U.fine.mul(0.2))));
+        if(detail!=='med'){
+          // close up: the finest threads and the molten micro-eddies
+          const v4=ridge(fl.mul(9.5).add(2.9).add(boil.mul(2.6)),6.0);
+          const v5=ridge(fl.mul(20.0).add(5.3).sub(boil.mul(3.0)),7.0);
+          g=g.add(v4.mul(U.micro.mul(0.25))).add(v5.mul(U.micro2.mul(0.3)));
+        }
       }
     }
     // plage: a few white-hot active patches, veins flaring inside them
@@ -111,16 +113,18 @@
     col=mix(col,U.core,smoothstep(0.8,1.0,g));
     return col;
   }
-  function uniforms(T,K,seed){
+  function uniforms(T,K,seed,tier){
     const P=palette(K);
+    const sc=tier==='low'?44.0:(tier==='medium'?52.0:60.0);
+    const fine0=tier==='low'?0.12:(tier==='medium'?0.18:0.25);
     return {deep:T.uniform(P.deep),mid:T.uniform(P.mid),hot:T.uniform(P.hot),core:T.uniform(P.core),
-      seed:T.uniform(new THREE.Vector3(seed*1.7%9,seed*2.3%9,seed*3.1%9)),speed:T.uniform(1),fine:T.uniform(0),micro:T.uniform(0),micro2:T.uniform(0),scale:T.uniform(60.0),
-      flareD:T.uniform(new THREE.Vector3(0,1,0)),flareK:T.uniform(0),fume:T.uniform(0.3)};
+      seed:T.uniform(new THREE.Vector3(seed*1.7%9,seed*2.3%9,seed*3.1%9)),speed:T.uniform(1),fine:T.uniform(fine0),micro:T.uniform(0),micro2:T.uniform(0),scale:T.uniform(sc),
+      flareD:T.uniform(new THREE.Vector3(0,1,0)),flareK:T.uniform(0),fume:T.uniform(0.4)};
   }
   // the zero-g bubble (ui/dm-starbubble.js) parts the plasma round it
   let BU=null;
   function bubbleU(T){ return BU||(BU={c:T.uniform(new THREE.Vector3(0,0,0)),r:T.uniform(0)}); }
-  function surfaceMat(T,U,near,low){
+  function surfaceMat(T,U,near,tier){
     const m=new THREE.MeshBasicNodeMaterial();
     const B=bubbleU(T);
     // cut along the line of sight: any surface between the camera and the
@@ -140,7 +144,8 @@
     const limb=ndv.pow(0.3).mul(0.25).add(0.75);
     // (v382) always the granulation field (low detail when far / on a phone): the old far path was a plain mid->hot
     // limb gradient and read as a flat white/grey sphere with patchy LOD-like shading, which is what overwrote yesterday's fix.
-    const base=plasma(T,U,d,near?(low?'low':true):'low');
+    const det=near?(tier==='low'?'low':(tier==='medium'?'med':true)):(tier==='high'?'med':'low');
+    const base=plasma(T,U,d,det);
     const rim=T.float(1).sub(ndv).pow(3.0);   // the limb glows pale gold, as in the reference
     m.colorNode=base.mul(limb).add(U.core.mul(rim.mul(0.3)));
     m.toneMapped=false;
@@ -179,7 +184,7 @@
   }
 
   /* fumes: breezy gas lying just over the surface (the chromosphere), swirled by the loops and flares */
-  function fumeMat(T,U,low){
+  function fumeMat(T,U,tier){
     const m=new THREE.MeshBasicNodeMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending});
     const {sin,mix,smoothstep,time,vec3,float,dot,normalize}=T;
     const d=normalize(T.positionLocal), V=normalize(T.cameraPosition.sub(T.positionWorld));
@@ -189,7 +194,7 @@
     const p=d.mul(7.0).add(U.seed);
     const amp=float(0.55).add(fl.mul(1.6));
     const q=p.add(vec3(sin(p.y.mul(2.1).add(t.mul(3.0))),sin(p.z.mul(1.9).sub(t.mul(2.4))),sin(p.x.mul(2.3).add(t.mul(2.7)))).mul(amp));
-    const nz=T.mx_fractal_noise_float?T.mx_fractal_noise_float(q.mul(1.6).add(vec3(0,t,0)),low?2:4,2.0,0.5).mul(0.5).add(0.5)
+    const nz=T.mx_fractal_noise_float?T.mx_fractal_noise_float(q.mul(1.6).add(vec3(0,t,0)),tier==='low'?2:(tier==='medium'?3:4),2.0,0.5).mul(0.5).add(0.5)
       :sin(q.x.mul(3.1)).mul(sin(q.y.mul(2.7).add(t))).mul(sin(q.z.mul(3.3))).mul(0.5).add(0.5);
     const wisps=smoothstep(0.38,0.82,nz);
     const edge=float(1).sub(ndv).pow(1.5).mul(0.8).add(0.2);
@@ -200,8 +205,8 @@
   }
 
   /* prominences: particles on magnetic arcs, now and then a flare */
-  function prominences(R,col,low,seed,T,U){
-    const A=low?5:10, N=low?22:44, tot=A*N;
+  function prominences(R,col,tier,seed,T,U){
+    const low=tier==='low', A=low?5:(tier==='medium'?7:10), N=low?22:(tier==='medium'?30:44), tot=A*N;
     // camera-facing quads (WebGPU draws GL points one pixel wide, so no Points)
     let tex=null; try{ tex=makeCircleTex(32,'rgb(255,230,190)',1); }catch(e){}
     const m=new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});
@@ -308,32 +313,34 @@
   }
 
   function build(o){
-    const T=THREE.TSL, R=o.radius, K=o.temp||5600, seed=o.seed||1, low=lowTier();
+    const T=THREE.TSL, R=o.radius, K=o.temp||5600, seed=o.seed||1, tier=starTier(), low=tier==='low';
     const group=new THREE.Group(); group.name='JOTS_Star';
-    const h={group,R,K,low,seed};
+    const h={group,R,K,tier,low,seed,_near:true};
     if(!T||!THREE.MeshBasicNodeMaterial){
       // no node materials at all: a flat glowing sphere
       h.mesh=new THREE.Mesh(new THREE.SphereGeometry(R,32,24),new THREE.MeshBasicMaterial({color:kelvin(K*0.75)}));
       group.add(h.mesh); return h;
     }
-    const U=uniforms(T,K,seed); h.U=U; h.T=T;
-    h.matNear=surfaceMat(T,U,true,low); h.matFar=surfaceMat(T,U,false,low);
-    h.mesh=new THREE.Mesh(new THREE.SphereGeometry(R,96,64),h.matFar);   // a smooth limb up close
+    const U=uniforms(T,K,seed,tier); h.U=U; h.T=T;
+    h.matNear=surfaceMat(T,U,true,tier); h.matFar=surfaceMat(T,U,false,tier);
+    h.mesh=new THREE.Mesh(new THREE.SphereGeometry(R,96,64),h.matNear);   // start with animated near surface, smooth step-down when far
     h.mesh.name='JOTS_StarSurface';
     group.add(h.mesh);
     try{
-      // phones march 3 steps (was 4; 2 washed the surface out pale) — desktop 6
-      h.corMat=coronaMat(T,U,R,low?3:6); h.corMatNear=h.corMat;
+      // smooth corona step-down: High/Ultra 6 steps, Medium 4 steps, Low 3 steps
+      const cSteps=tier==='high'?6:(tier==='medium'?4:3);
+      h.corMat=coronaMat(T,U,R,cSteps); h.corMatNear=h.corMat;
       h.corona=new THREE.Mesh(new THREE.SphereGeometry(R*2.4,32,20),h.corMat);
       h.corona.renderOrder=1; h.corona.frustumCulled=false; h.corona.name='JOTS_StarCorona';
       group.add(h.corona);
     }catch(e){ console.warn('[star] corona:',e); }
     try{
-      h.fume=new THREE.Mesh(new THREE.SphereGeometry(R*1.015,low?48:96,low?32:64),fumeMat(T,U,low));
+      const fSeg=low?48:(tier==='medium'?64:96), fRow=low?32:(tier==='medium'?44:64);
+      h.fume=new THREE.Mesh(new THREE.SphereGeometry(R*1.015,fSeg,fRow),fumeMat(T,U,tier));
       h.fume.renderOrder=1; h.fume.frustumCulled=false; h.fume.name='JOTS_StarFume'; group.add(h.fume);
     }catch(e){ console.warn('[star] fume:',e); }
     try{
-      h.prom=prominences(R,palette(K),low,seed,T,U); h.prom.visible=false; group.add(h.prom);
+      h.prom=prominences(R,palette(K),tier,seed,T,U); h.prom.visible=false; group.add(h.prom);
     }catch(e){ console.warn('[star] prominences:',e); }
     group.userData.dmStar=h;
     for(const o of live) if(!o.group.parent) live.delete(o);   // stars of systems we've left
@@ -345,7 +352,7 @@
     if(!h||!h.U) return null;
     if(h.matIn) return h.matIn;
     const T=h.T, m=new THREE.MeshBasicNodeMaterial({side:THREE.BackSide});
-    m.colorNode=plasma(T,h.U,T.normalize(T.positionLocal),h.low?'low':true).mul(0.85);
+    m.colorNode=plasma(T,h.U,T.normalize(T.positionLocal),h.tier==='low'?'low':(h.tier==='medium'?'med':true)).mul(0.85);
     m.toneMapped=false;
     return (h.matIn=m);
   }
@@ -391,9 +398,10 @@
       if(!h.pre&&h.T){ h.pre=true; precompile(h,cam); }
       const d=Math.max(1e-3,cam.position.distanceTo(V1));
       const ang=h.R/d;                                     // ~angular radius
-      const near=ang>0.04;
-      if(h.U) h.U.fine.value=Math.max(0,Math.min(1,(ang-0.3)/0.5));
-      if(h.U){ h.U.micro.value=Math.max(0,Math.min(1,(ang-1.0)/6.0)); h.U.micro2.value=Math.max(0,Math.min(1,(ang-40)/400)); h.U.fume.value=0.35+0.65*Math.max(0,Math.min(1,(ang-0.1)/0.6));
+      const near=h._near?(ang>0.015):(ang>0.022); h._near=near;
+      const fineFloor=h.tier==='low'?0.12:(h.tier==='medium'?0.18:0.25);
+      if(h.U) h.U.fine.value=Math.max(fineFloor,Math.min(1,(ang-0.02)/0.45));
+      if(h.U){ h.U.micro.value=Math.max(0,Math.min(1,(ang-1.0)/6.0)); h.U.micro2.value=Math.max(0,Math.min(1,(ang-40)/400)); h.U.fume.value=0.4+0.6*Math.max(0,Math.min(1,(ang-0.06)/0.55));
         const fl=h.prom&&h.prom.visible&&h.prom.userData.flare; if(fl&&fl.k>0.01){ h.U.flareD.value.copy(fl.d); h.U.flareK.value=Math.min(1,fl.k); } else h.U.flareK.value*=0.92; }
       const m=near?h.matNear:h.matFar; if(h.mesh.material!==m) h.mesh.material=m;
       if(h.corona){ const cm=ang>0.6?h.corMatNear:h.corMat; if(h.corona.material!==cm) h.corona.material=cm;

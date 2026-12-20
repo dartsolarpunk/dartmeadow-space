@@ -260,7 +260,7 @@
   // the swim / buoyancy test: is the water column at LOCAL (x, z) inside a basin?  (Hw = the natural ground; the near field is exact, the basin map backs it up)
   function wetColumn(x, z, Hfn, surfaceY) {
     const sy = surfaceY || 0;
-    if (Hfn) { try { const h = Hfn(x, z); if (h > -1e5 && h < 1e5) return h < sy + 0.25; } catch (e) { } }
+    if (Hfn) { try { const h = Hfn(x, z); if (h > -1e5 && h < 1e5) return h <= sy; } catch (e) { } }
     const b = S.basin, B = b && (b.B || basinNow()); return B ? W.DMWaterBasin.wetAt(B, x + b.sx, z + b.sz, b.D, 2) : true;
   }
   function finishCover(cv) {
@@ -274,9 +274,11 @@
     const cm = S.cmTiles, cv = S.cover, far = S.basin && S.basin.B ? S.farFn : null; if (!cm || !S.mesh || !((cv && cv.has) || far)) return;
     const dirty = (cv && cv.dirty) || S.farDirty;
     S.cullT = (S.cullT || 0) - dt; if (S.cullT > 0 && !dirty) return; S.cullT = 0.1; if (cv) cv.dirty = false; S.farDirty = false;
-    const near = cv && cv.has, kept = C().tilesWet(cm.tiles, S.focus, near ? cv.mask : null, near ? cv.N : 0, near ? cv.cell : 1, near ? cv.cx : 0, near ? cv.cz : 0, cm.flags, far); let h = 0; for (let k = 0; k < cm.flags.length; k++) h = (h * 31 + cm.flags[k] + 7) | 0;
+    const near = cv && cv.has, kept = C().tilesWet(cm.tiles, S.focus, near ? cv.mask : null, near ? cv.N : 0, near ? cv.cell : 1, near ? cv.cx : 0, near ? cv.cz : 0, cm.flags, far);
+    let h = near ? ((Math.floor(S.focus[0] / 4) * 73856093) ^ (Math.floor(S.focus[1] / 4) * 19349663) ^ (cv.ver * 83492791)) : 0;
+    for (let k = 0; k < cm.flags.length; k++) h = (h * 31 + cm.flags[k] + 7) | 0;
     if (h === cm.hash) return; cm.hash = h;
-    const out = cm.packed; let o = 0; for (let k = 0; k < cm.tiles.length; k++) if (cm.flags[k]) { const t = cm.tiles[k]; out.set(cm.full.subarray(t.start, t.start + t.count), o); o += t.count; }
+    const o = C().packContourIndices(cm.pos, cm.full, cm.tiles, cm.flags, S.focus, near ? cv.mask : null, near ? cv.N : 0, near ? cv.cell : 1, near ? cv.cx : 0, near ? cv.cz : 0, cm.packed, 0.25);
     const geo = S.mesh.geometry; geo.index.needsUpdate = true; geo.setDrawRange(0, o); cm.drawn = o; cm.keptTiles = kept;
   }
 
@@ -340,7 +342,7 @@
     const geo = new THREE.BufferGeometry();
     const pos3 = new Float32Array(cm.pos.length / 2 * 3); for (let i = 0; i < cm.pos.length / 2; i++) { pos3[i * 3] = cm.pos[i * 2]; pos3[i * 3 + 2] = cm.pos[i * 2 + 1]; }
     geo.setAttribute('position', new THREE.BufferAttribute(pos3, 3)); geo.setAttribute('wpos', new THREE.BufferAttribute(cm.pos, 2)); geo.setAttribute('wlvl', new THREE.BufferAttribute(cm.lvl, 1)); geo.setAttribute('wmorph', new THREE.BufferAttribute(cm.morph, 2));
-    const packed = cm.index.slice(); geo.setIndex(new THREE.BufferAttribute(packed, 1)); S.cmTiles = { tiles: cm.tiles, flags: new Uint8Array(cm.tiles.length), full: cm.index, packed, hash: null, drawn: cm.index.length, keptTiles: cm.tiles.length };
+    const packed = cm.index.slice(); geo.setIndex(new THREE.BufferAttribute(packed, 1)); S.cmTiles = { pos: cm.pos, tiles: cm.tiles, flags: new Uint8Array(cm.tiles.length), full: cm.index, packed, hash: null, drawn: cm.index.length, keptTiles: cm.tiles.length };
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), cm.half * 1.5); geo.boundingBox = new THREE.Box3(new THREE.Vector3(-cm.half, -10, -cm.half), new THREE.Vector3(cm.half, 10, cm.half));
     if (mesh.geometry) mesh.geometry.dispose(); mesh.geometry = geo; mesh.rotation.set(0, 0, 0); mesh.position.set(0, mesh.position.y, 0); mesh.frustumCulled = false; mesh.userData.dmWater = true;
     S.mesh = mesh; S.seaSpan = want; S.levels = levels; crumb('live', 'waterVerts', cm.pos.length / 2);

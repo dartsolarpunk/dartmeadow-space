@@ -24,8 +24,8 @@
   const P = {
     rocky: {},
     earth: { earth: true, snow: 0, disp: 0, tint: 0, varnAmt: 0.35, oxAmt: 0.15 },
-    mars: { warm: [0.64, 0.34, 0.18], cool: [0.46, 0.31, 0.23], varn: [0.22, 0.10, 0.05], varnAmt: 0.3, oxide: [0.72, 0.28, 0.10], oxAmt: 0.6,
-      slate: [0.40, 0.31, 0.27], slateAmt: 0.18, snow: 0.07, snowC: [0.92, 0.90, 0.88], tint: 0.35 },
+    mars: { warm: [0.72, 0.36, 0.17], cool: [0.54, 0.31, 0.19], varn: [0.24, 0.11, 0.05], varnAmt: 0.28, oxide: [0.78, 0.30, 0.11], oxAmt: 0.55,
+      slate: [0.46, 0.30, 0.22], slateAmt: 0.14, snow: 0, snowC: [0.92, 0.90, 0.88], tint: 0.55 },
     moon: { warm: [0.53, 0.52, 0.51], cool: [0.40, 0.40, 0.41], varnAmt: 0, oxAmt: 0, slate: [0.31, 0.31, 0.33], slateAmt: 0.22, grain: 0.18,
       snow: 0, disp: 0.3, strata: 4, rough: 0.96, tint: 0.3 },
     ice: { warm: [0.82, 0.80, 0.77], cool: [0.62, 0.69, 0.76], varn: [0.42, 0.30, 0.20], varnAmt: 0.2, oxide: [0.55, 0.38, 0.25], oxAmt: 0.25,
@@ -153,7 +153,8 @@
       }
       mat.colorNode = c;
       mat.roughnessNode = float(pr.rough);
-      if (typeof W.bumpMap === 'function') mat.normalNode = W.bumpMap(bumpHeightTSL(q, n, pr, seedU, F).mul(rockMask), float(0.6));
+      const bumpMask = pr.earth ? smoothstep(0.0, 0.28, slope).mul(0.65).add(0.35) : rockMask;
+      if (typeof W.bumpMap === 'function') mat.normalNode = W.bumpMap(bumpHeightTSL(q, n, pr, seedU, F).mul(bumpMask), float(0.6));
       mat.userData.dmRock = pr.key;
       mat.needsUpdate = true;
       return true;

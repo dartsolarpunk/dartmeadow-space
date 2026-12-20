@@ -50,7 +50,7 @@
   // (t1516) a directional LED, not a lantern: ground outer window 40 deg (was 54), penumbra 0.4, halo sigma 24 deg at 35 % (was 34 deg at 55 %); space 26 deg / 0.4 (was 29 / 0.7).
   //   nc = the NEAR CUTOFF (GLB metres, x her world scale): nothing closer than nc[0] to the bar's front face is lit, full light from nc[1] on - her own hair, brow and
   //   nose sit inside ~0.25 m of the bar, the ground and walls never do, so the beam no longer spills back over her head whatever the camera does.
-  const PROF = { ground: { angle: 0.70, penumbra: 0.4, distance: 260, decay: 0, gain: 1, shNear: 0.25, shFar: 1e9, sp: 1 }, space: { angle: 0.45, penumbra: 0.4, distance: 1500, decay: 1.15, gain: 0.6, shNear: 0.6, shFar: 140, sp: 0 } };
+  const PROF = { ground: { angle: 0.70, penumbra: 0.62, distance: 260, decay: 0, gain: 1, shNear: 0.25, shFar: 1e9, sp: 1 }, space: { angle: 0.45, penumbra: 0.5, distance: 1500, decay: 1.15, gain: 0.6, shNear: 0.6, shFar: 140, sp: 0 } };
   const NEAR = { lit: [0.14, 0.5], shaft: [0.2, 1.4] };   // GLB metres from the bar's front face: surface light ramps in over lit[], the visible shaft over shaft[] (no glow ball at her face)
   const BEAM = { hotSig: 9, haloSig: 24, haloW: 0.35, d0: 12, dp: 0.85, cal: 0.013, minHot: 3.2, minHalo: 6 };   // degrees / metres; see F.beamParams
   // cone presets: factor on the profile's half-angle (wide 35 deg / medium 23 deg / spot 12 deg) and the intensity compensation (a narrower cone concentrates the same lumens)
@@ -325,7 +325,8 @@
   }
   function configShadow(L) {   // tier-sized map, tight depth range, PCF soft, only updated when asked
     const sh = L.shadow; if (!sh) return;
-    sh.mapSize.set(S.mapSize, S.mapSize); sh.focus = 0.78; sh.autoUpdate = false; sh.needsUpdate = false; sh.bias = S.bias; sh.normalBias = S.normalBias; sh.intensity = S.shadowFloor;   // intensity < 1: a shadowed pixel keeps (1 - intensity) of the light, so a shadow failure can never black a surface out sh.camera.near = PROF.ground.shNear; sh.camera.far = Math.min(S.shFar, PROF.ground.distance);
+    sh.mapSize.set(S.mapSize, S.mapSize); sh.focus = 1.0; sh.autoUpdate = false; sh.needsUpdate = false; sh.bias = S.bias; sh.normalBias = S.normalBias; sh.intensity = S.shadowFloor;   // intensity < 1: a shadowed pixel keeps (1 - intensity) of the light, so a shadow failure can never black a surface out
+    sh.camera.near = PROF.ground.shNear; sh.camera.far = Math.min(S.shFar, PROF.ground.distance);
     sh.camera.updateProjectionMatrix();
     const spotUM = Object.getPrototypeOf(sh).updateMatrices;
     if (typeof spotUM === 'function') {   // SpotLightShadow takes its far plane from light.distance: the shadow reach is shorter than the light's (tier + mode)
@@ -380,7 +381,7 @@
   function applyProf(P, name) {   // uniform-only changes (profile of the mode x cone preset)
     const q = PROF[name], cn = CONES[S.cone]; P.prof = name; P.cone = S.cone; const L = P.L;
     L.angle = q.angle * cn.k; L.penumbra = q.penumbra; L.distance = q.distance; L.decay = q.decay;
-    S.vlCone.angle = name === 'space' ? L.angle : Math.max(0.18, 0.45 * cn.k); S.vlCone.penumbra = name === 'space' ? Math.max(L.penumbra, 0.5) : 0.5;   // (t1516) the shaft is the hot core: 26 deg wide preset (was 34 deg / 0.7)   // the cone DMVLight scatters (the hot core, not the whole halo)
+    S.vlCone.angle = name === 'space' ? L.angle : Math.max(0.18, 0.45 * cn.k); S.vlCone.penumbra = name === 'space' ? Math.max(L.penumbra, 0.7) : 0.85;   // (t1516) the shaft is the hot core: 26 deg wide preset (was 34 deg / 0.7)   // the cone DMVLight scatters (the hot core, not the whole halo)
     setProfileUniforms(name);
   }
   function setProfileUniforms(name) {   // uniform writes only: the hot / halo widths of the cone preset, the distance law, space = legacy

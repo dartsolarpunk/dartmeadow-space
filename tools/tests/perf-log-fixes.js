@@ -103,15 +103,19 @@ console.log('== 3. preset: explicit pick eases down under a sustained miss, neve
   ok(ctx.step('ultra', 'low') === 'high' && ctx.step('high', 'low') === 'medium' && ctx.step('medium', 'low') === 'low' && ctx.step('low', 'low') === null && ctx.step('high', 'high') === null && ctx.step('auto', 'low') === null, '_presetStepDown: one step, floor = the Auto tier');
   for (let i = 0; i < 20; i++) ctx.tick(); ok(applied.length === 0, 'within budget (37 vs 36 ms, < 8 % over): no change');
   ctx.ema = 50; for (let i = 0; i < 5; i++) ctx.tick(); ok(applied.length === 0, '10 s over budget: not yet');
-  ctx.tick(); ok(applied.join() === 'high' && ctx.GFX.runtimeTier === 'high' && ctx.GFX.preset === 'ultra' && live === 1, '12 s over budget: runtime tier ULTRA -> HIGH, GFX.preset (saved choice) still ultra');
-  ok(toasts.length === 1 && /ULTRA choice is kept/.test(toasts[0]), 'one flat toast says so');
-  for (let i = 0; i < 15; i++) ctx.tick(); ok(applied.length === 1, '30 s cool-down before the next look');
-  // (t1644 Track 1) an explicit High / Ultra pick eases at most ONE tier, never silently back to Low (was: ULTRA -> HIGH -> MEDIUM -> LOW on a low-class device)
-  for (let i = 0; i < 90; i++) ctx.tick(); ok(applied.join() === 'high', 'ULTRA pick: never below HIGH, however long it misses');
+  // (v387) Justin's requirement: High and Ultra presets are locked and never auto-downgrade; only Medium / Low (or a manual switch) lower quality
+  ctx.tick(); ok(applied.length === 0 && !ctx.GFX.runtimeTier && ctx.GFX.preset === 'ultra' && live === 0 && toasts.length === 0, 'ULTRA pick, 12 s over budget: locked, no runtime step-down, no toast');
+  for (let i = 0; i < 120; i++) ctx.tick(); ok(applied.length === 0 && !ctx.GFX.runtimeTier, 'ULTRA pick: stays ULTRA however long it misses');
   { applied.length = 0; ctx.GFX.preset = 'high'; ctx.GFX.runtimeTier = null; ctx.GFX.resScale = 1; ctx.applyPreset = (t) => { applied.push(t); ctx.GFX.resScale = 0.7; };
     vm.runInContext('applyPreset=this.applyPreset;', ctx); for (let i = 0; i < 120; i++) ctx.tick();
-    ok(applied.join() === 'medium' && ctx.GFX.resScale === 1, 'HIGH pick: one step to MEDIUM only (never LOW), and the render scale is not part of the ease (resScale ' + ctx.GFX.resScale + ')');
-    ctx.GFX.preset = 'ultra'; applied.length = 0; }
+    ok(applied.length === 0 && !ctx.GFX.runtimeTier && ctx.GFX.resScale === 1, 'HIGH pick: locked, no step to MEDIUM, render scale untouched (resScale ' + ctx.GFX.resScale + ')');
+    applied.length = 0; ctx.GFX.preset = 'medium'; ctx.GFX.runtimeTier = null; toasts.length = 0; live = 0;
+    for (let i = 0; i < 5; i++) ctx.tick(); ok(applied.length === 0, 'MEDIUM pick, 10 s over budget: not yet');
+    ctx.tick(); ok(applied.join() === 'low' && ctx.GFX.runtimeTier === 'low' && ctx.GFX.preset === 'medium' && live === 1, 'MEDIUM pick, 12 s over budget: runtime tier MEDIUM -> LOW, GFX.preset (saved choice) still medium');
+    ok(toasts.length === 1 && /MEDIUM choice is kept/.test(toasts[0]), 'one flat toast says so');
+    const n1 = applied.length; for (let i = 0; i < 15; i++) ctx.tick(); ok(applied.length === n1, '30 s cool-down before the next look');
+    for (let i = 0; i < 90; i++) ctx.tick(); ok(applied.join() === 'low', 'MEDIUM pick: never below LOW');
+    ctx.GFX.preset = 'ultra'; ctx.GFX.runtimeTier = null; applied.length = 0; vm.runInContext('_PG.cool=0;_PG.over=0;', ctx); }
   // a menu / hidden tab / warm-up never counts
   ctx.GFX.runtimeTier = null; applied.length = 0; for (const s of ['menu', 'loading']) { ctx.STATE.screen = s; for (let i = 0; i < 30; i++) ctx.tick(); } ok(applied.length === 0, 'menu / loading screens: no easing');
   ctx.STATE.screen = 'surface'; ctx.document.hidden = true; for (let i = 0; i < 30; i++) ctx.tick(); ok(applied.length === 0, 'hidden tab: no easing'); ctx.document.hidden = false;
@@ -149,12 +153,14 @@ console.log('== 5. (v339) no double drop: preset steps down only once DMBudget i
   ok(applied.length === 0 && p === steps, 'missing 30 fps for 42 s while the ladder sheds steps 7..27: NO preset step-down (the old code stepped at 12 s)');
   // ladder now exhausted: the 12 s window starts here (time before did not count)
   for (let i = 0; i < 5; i++) ctx.tick(); ok(applied.length === 0, 'exhausted for 10 s: not yet (the miss window counts exhausted time only)');
-  ctx.tick(); ok(applied.join() === 'high', 'exhausted + still missing for 12 s: one step ULTRA -> HIGH');
+  ctx.tick(); ok(applied.length === 0, 'exhausted + still missing for 12 s: ULTRA stays locked (v387)');
+  ctx.GFX.preset = 'medium'; vm.runInContext('_PG.cool=0;_PG.over=0;', ctx);
+  for (let i = 0; i < 6; i++) ctx.tick(); ok(applied.join() === 'low', 'MEDIUM: exhausted + still missing for 12 s: one step MEDIUM -> LOW');
   // the ladder recovers a step mid-window -> the window resets
   ctx.GFX.runtimeTier = null; applied.length = 0; vm.runInContext('_PG.cool=0;_PG.over=0;', ctx);
   for (let i = 0; i < 5; i++) ctx.tick(); p = steps - 1; ctx.tick(); p = steps; for (let i = 0; i < 5; i++) ctx.tick();
   ok(applied.length === 0, 'a tick with the ladder not exhausted resets the window (5 + 5 exhausted ticks: no step)');
-  ctx.tick(); ok(applied.join() === 'high', '... and 6 consecutive exhausted ticks then step');
+  ctx.tick(); ok(applied.join() === 'low', '... and 6 consecutive exhausted ticks then step (MEDIUM -> LOW)');
   // no accessor (older dm-budget.js) -> never steps
   ctx.GFX.runtimeTier = null; applied.length = 0; vm.runInContext('_PG.cool=0;_PG.over=0;', ctx); delete ctx.window.DMBudget.isExhausted;
   for (let i = 0; i < 30; i++) ctx.tick(); ok(applied.length === 0, 'no isExhausted accessor: no step-down (fails safe)');
@@ -202,25 +208,27 @@ console.log('== 6. (v339) memCensus aborts on a world change and lets the old sc
 console.log('== 7. (v339) dm-governor never saves the session-eased scale under the pick');
 {
   const GV = fs.readFileSync(path.join(root, 'ui/dm-governor.js'), 'utf8');
-  const runGov = (runtimeTier) => {
+  const runGov = (runtimeTier, preset = 'medium') => {
     let clock = 0; const writes = [];
     const store = { getItem: () => null, setItem: (k, v) => writes.push([k, v]) };
     const win = { localStorage: store, devicePixelRatio: 2, innerWidth: 1200, document: { hidden: false } };
     const ctx = { window: win, performance: { now: () => clock }, Math, JSON, Date, Float32Array, console };
     vm.createContext(ctx); vm.runInContext(GV, ctx);
-    const gfx = { preset: 'ultra', runtimeTier, isMobile: true };
+    const gfx = { preset, runtimeTier, isMobile: true };
     const r = { setPixelRatio: () => {} };
     // 40 s of slow frames (50 ms: the governor steps the scale down), then 60 s calm (12 ms) so a settled scale would be remembered
     const run = (ms, dur) => { const end = clock + dur; while (clock < end) { clock += ms; win.DMGov.frame(r, gfx, 2); } };
     run(50, 40000); run(12, 60000);
-    return { writes, k: r._dr.k };
+    return { writes, k: r._dr ? r._dr.k : 1 };   // (v387) a locked High / Ultra pick never enters the governor, so r._dr may not exist (scale stays 1)
   };
   const base = runGov(null);
-  ok(base.writes.length > 0 && base.writes.some(([, v]) => JSON.parse(v).key.startsWith('ultra|')), 'control: no eased tier -> the settled scale is remembered under the pick (' + base.writes.length + ' writes, k ' + base.k + ')');
-  const eased = runGov('high');
-  ok(eased.writes.length === 0, 'GFX.runtimeTier set (session eased below ULTRA): NOTHING written to storage (' + eased.writes.length + ' writes)');
-  const same = runGov('ultra');
+  ok(base.writes.length > 0 && base.writes.some(([, v]) => JSON.parse(v).key.startsWith('medium|')), 'control: no eased tier -> the settled scale is remembered under the pick (' + base.writes.length + ' writes, k ' + base.k + ')');
+  const eased = runGov('low');
+  ok(eased.writes.length === 0, 'GFX.runtimeTier set (session eased below MEDIUM... i.e. runtimeTier low): NOTHING written to storage (' + eased.writes.length + ' writes)');
+  const same = runGov('medium');
   ok(same.writes.length === base.writes.length, 'runtimeTier equal to the pick is not "eased": saves as before');
+  // (v387) High / Ultra are locked: the governor never lowers or remembers a reduced scale for them
+  for (const p of ['high', 'ultra']) { const L = runGov(null, p); ok(L.writes.length === 0 && L.k === 1, p.toUpperCase() + ' pick is locked: 40 s of slow frames never lower or persist the render scale (' + L.writes.length + ' writes, k ' + L.k + ')'); }
   ok(/function save\(gfx, k\) \{ if \(eased\(gfx\)\) return;/.test(GV), 'save() itself refuses an eased session (belt and braces for every call site)');
 }
 

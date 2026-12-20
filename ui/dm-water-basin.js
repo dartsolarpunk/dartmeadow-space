@@ -17,7 +17,8 @@
  */
 (function (root) {
   'use strict';
-  const SEA_MARGIN = 0.5;           // a cell is liquid when its height < level + 0.5 (same test as ui/dm-planet.js PlanetLOD sea tiles: minH < 0.5)
+  const SEA_LEVEL = 0;              // baseline altitude 0 = sea level; only depressions at or below sea level hold liquid
+  const SEA_MARGIN = 0;             // strict sea-level contour: a cell is liquid only when height <= level (no water over dry land)
   const OCEAN_FRAC = 0.02;          // a connected basin covering >= 2 % of the wet cells (or the largest) is an ocean; the rest are lakes
   const LAND = 1, OCEAN = 2, LAKE = 3;
 
@@ -26,7 +27,7 @@
   function fromGrid(heights, W, H, level, opts) {
     const lv = level || 0, n = W * H, cls = new Uint8Array(n), low = new Float32Array(n), lab = new Int32Array(n).fill(-1), o = opts || {};
     let wet = 0;
-    for (let k = 0; k < n; k++) { const h = heights[k]; if (h < lv + SEA_MARGIN) { cls[k] = 0; wet++; } else cls[k] = LAND; }
+    for (let k = 0; k < n; k++) { const h = heights[k]; if (h <= lv + SEA_MARGIN) { cls[k] = 0; wet++; } else cls[k] = LAND; }
     // flood fill the wet cells into basins (4-connected, wraps in x)
     const stack = new Int32Array(n), sizes = []; let nb = 0;
     for (let s = 0; s < n; s++) {
@@ -79,7 +80,7 @@
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) out[j * N + i] = B ? lowAt(B, x0 + i * cell + sx, z0 + j * cell + sz, D) : -10;
     return out;
   }
-  const core = { fromGrid, lowAt, wetAt, boxWet, windowInto, SEA_MARGIN, OCEAN_FRAC, LAND, OCEAN, LAKE };
+  const core = { fromGrid, lowAt, wetAt, boxWet, windowInto, SEA_LEVEL, SEA_MARGIN, OCEAN_FRAC, LAND, OCEAN, LAKE };
   if (typeof module !== 'undefined' && module.exports) module.exports = core;
   if (typeof window === 'undefined') return;
   // ── browser registry: one basin map per world (keyed by body name), refreshed by every world-map pass (coarse first, then the full one)

@@ -369,15 +369,51 @@
     const xz = T.vec2(p.x, p.z);
     if (style === 'dunes') return h.mul(K.dunes.keep).add(duneTSL(T, p, seedU));
     if (style === 'mesa') {
-      const k = K.mesa, t = h.div(k.tier), fl = T.floor(t), fr = t.sub(fl);
-      let o = fl.add(tslSm(T, k.rise0, k.rise1, fr)).mul(k.tier * (1 - k.keep)).add(h.mul(k.keep));
-      const b = tslFbm01(T, xz.mul(k.butteF), seedU.mul(1.7), 141, 3);
-      o = o.add(tslSm(T, k.butteT, k.butteT + k.butteW, b).mul(k.butteH));
-      const s = tslFbm01(T, xz.mul(k.hoodF), seedU.mul(2.3), 151, 2);
-      const hv = tslFbm01(T, xz.mul(0.02), seedU, 161, 2);
-      o = o.add(tslSm(T, k.hoodT, k.hoodT + k.hoodW, s).mul(hv.mul(k.hoodH2).add(k.hoodH)));
-      const df = tslSm(T, K.dunes.fieldT, K.dunes.fieldT + 0.12, tslFbm01(T, xz.mul(K.dunes.fieldF), seedU, 241, 3));
-      return T.mix(o, h.mul(K.dunes.keep).add(duneTSL(T, p, seedU)), df);
+      // October PR #111 Mars look (matches CPU marsH): wide rolling plains, two-level worn tablelands,
+      // 3-scale impact craters, lowland dune seas, rare rounded massifs, and dry winding channels.
+      const k = MARS;
+      let o = tslFbm01(T, xz.mul(k.swellF).add(T.vec2(11, -5)), seedU, 301, 4).sub(0.5).mul(2 * k.swellA);
+      o = o.add(tslFbm01(T, xz.mul(k.undF).add(T.vec2(3, 9)), seedU, 303, 3).sub(0.5).mul(2 * k.undA));
+      const reg = tslFbm01(T, xz.mul(k.regF), seedU, 311, 3);
+      const pm = tslFbm01(T, xz.mul(k.platF).add(T.vec2(5, 5)), seedU, 321, 4)
+        .add(tslFbm01(T, xz.mul(0.02), seedU, 323, 2).sub(0.5).mul(k.edge * 2));
+      const inPlat = tslSm(T, 0.3, 0.5, reg);
+      const t1 = tslSm(T, k.plat1, k.plat1 + 0.022, pm), t2 = tslSm(T, k.plat2, k.plat2 + 0.018, pm);
+      o = o.add(t1.mul(k.platH1).add(t2.mul(k.platH2)).mul(inPlat));
+      const df = tslSm(T, K.dunes.fieldT, K.dunes.fieldT + 0.12, tslFbm01(T, xz.mul(K.dunes.fieldF).add(T.vec2(31, -31)), seedU, 241, 3))
+        .mul(T.float(1).sub(t1.mul(inPlat)));
+      o = o.add(duneTSL(T, p, seedU).mul(k.duneAmp).mul(df));
+      for (let c = 0; c < k.craters.length; c++) {
+        const ck = k.craters[c], sC = seedU.add(401 + c * 17);
+        const ci = T.floor(p.x.div(ck.cell)), cj = T.floor(p.z.div(ck.cell));
+        for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+          const ii = ci.add(di), jj = cj.add(dj);
+          const on = T.step(tslHash(T, ii, jj, sC), T.float(ck.p));
+          const cx = ii.add(0.25).add(tslHash(T, ii.add(7), jj, sC).mul(0.5)).mul(ck.cell);
+          const cz = jj.add(0.25).add(tslHash(T, ii, jj.add(7), sC).mul(0.5)).mul(ck.cell);
+          const R = T.pow(tslHash(T, ii.add(3), jj.add(5), sC), T.float(1.6)).mul(ck.r1).add(ck.r0);
+          const d = T.length(T.vec2(p.x.sub(cx), p.z.sub(cz))).div(R).max(0.001);
+          const age = tslHash(T, ii.add(11), jj.add(13), sC).mul(0.55).add(0.45);
+          const D = R.mul(ck.depth).mul(age), Rh = R.mul(ck.rim).mul(age);
+          const w = tslSm(T, 0.3, 1.0, d);
+          let vIn = D.negate().add(D.add(Rh).mul(w).mul(w));
+          if (ck.peak) {
+            const pk = T.exp(d.div(0.13).mul(d.div(0.13)).negate()).mul(R).mul(ck.peak).mul(age).mul(T.step(T.float(150), R));
+            vIn = vIn.add(pk);
+          }
+          const invD = T.float(1).div(d.max(1.0));
+          const vOut = Rh.mul(invD).mul(invD).mul(invD).mul(T.float(1).sub(tslSm(T, 1.6, 2.4, d)));
+          const v = T.select(d.lessThan(1.0), vIn, vOut).mul(T.step(d, T.float(2.4)));
+          o = o.add(v.mul(on));
+        }
+      }
+      const mt = tslSm(T, k.mtT0, k.mtT1, reg);
+      const rMt = T.float(1).sub(T.abs(tslFbm01(T, xz.mul(k.mtF).add(T.vec2(2, -2)), seedU, 331, 4).mul(2).sub(1)));
+      o = o.add(mt.mul(rMt.mul(rMt).mul(k.mtA).add(tslFbm01(T, xz.mul(k.mtF * 2.3), seedU, 333, 3).mul(k.mtA * 0.35))));
+      const chOn = T.float(1).sub(tslSm(T, 0.25, 0.42, reg));
+      const ch = T.float(1).sub(T.abs(tslFbm01(T, xz.mul(k.chF), seedU, 341, 3).mul(2).sub(1)));
+      o = o.sub(tslSm(T, k.chT, 1.0, ch).mul(k.chD).mul(chOn));
+      return o;
     }
     if (style === 'ice') {
       const k = K.ice;
