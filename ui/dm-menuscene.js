@@ -512,6 +512,7 @@
       const root = gltf.scene; holder.add(root);
       const bones = {}; root.traverse(o => { if (o.isBone) bones[o.name] = o; if (o.isSkinnedMesh || o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
         (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (!m) return; if (m.metalness > 0.5) m.metalness = 0.08; if (m.roughness > 0.9) m.roughness = 0.6; if (m.emissiveIntensity === undefined) m.emissiveIntensity = 1; m.needsUpdate = true; }); } });
+      try { if (window.DMCharLook) window.DMCharLook.apply(root, { THREE, env: 'menu' }); } catch (e) { info('charlook A', e && e.message); }
       const rest = {}; Object.keys(bones).forEach(n => { const bn = bones[n]; rest[n] = { p: bn.position.clone(), q: bn.quaternion.clone(), s: bn.scale.clone() }; });
       const C = { root, bones, rest, mixer: new THREE.AnimationMixer(root) };
       const P = makePoser(THREE, C);
@@ -685,6 +686,7 @@
         const h = new THREE.Object3D(); scene.add(h);
         const r = g.scene; h.add(r);
         const bn = {}; r.traverse(o => { if (o.isBone) bn[o.name] = o; if (o.isSkinnedMesh || o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+        try { if (window.DMCharLook) window.DMCharLook.apply(r, { THREE, env: 'menu' }); } catch (e) { info('charlook B', e && e.message); }
         const rs = {}; Object.keys(bn).forEach(n => { const b = bn[n]; rs[n] = { p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone() }; });
         const Cb = { root: r, bones: bn, rest: rs, mixer: new THREE.AnimationMixer(r) };
         const Pb = makePoser(THREE, Cb); if (!Pb.ready()) throw new Error('rig bones missing');
@@ -1441,6 +1443,7 @@ IN.D.copy(IN.Dl); b.localToWorld(IN.D); IN.D.y += 0.03;
         } else camera.lookAt(TARGET);
         if (MS._dbg) { camera.position.copy(MS._dbg.pos); camera.lookAt(MS._dbg.target); }
         if (cv.clientWidth !== lw || cv.clientHeight !== lh) { lw = cv.clientWidth; lh = cv.clientHeight; if (lw > 1) { fit(); adj = -120; ema = 16; } }
+        try { if (window.DMCharLook) window.DMCharLook.tick(dt, { THREE, scene: (DU && DU.inBay && DU.bay) ? DU.bay.scene : scene, env: 'menu' }); } catch (e) {}
         if (draw !== false) { if (DU && DU.inBay && DU.bay) renderer.render(DU.bay.scene, DU.bay.cam); else renderer.render(scene, camera); }
         if (++framesSeen === 3 && !MS.ready) { MS.ready = true; cv.classList.add('ms-in'); document.dispatchEvent(new CustomEvent('menuscene-ready')); try { const mv = document.querySelector('.menu-version'); if (mv && !/scene b/.test(mv.textContent)) mv.textContent += ' · scene b7'; } catch (e) {} info('ready (' + (renderer.backend && renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2') + ', pr ' + pr.toFixed(2) + ')'); }
       };
