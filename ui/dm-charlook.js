@@ -29,6 +29,7 @@
   const LS = 'dm_charlook', TIERS = ['off', 'low', 'high'];
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const lerp = (a, b, t) => a + (b - a) * t;
+  const getSSS = () => (W && W.DMSkinSSS) || (typeof require === 'function' ? (() => { try { return require('./dm-skin-sss.js'); } catch (e) { return null; } })() : null);
 
   /* ───────── pure: tier ───────── */
   const norm = (s) => { s = String(s == null ? '' : s).toLowerCase(); return s === '0' || s === 'false' || s === 'no' ? 'off' : s === '1' || s === 'true' ? 'low' : TIERS.indexOf(s) >= 0 ? s : null; };
@@ -116,7 +117,7 @@
     if (p.transparent && (p.opacity == null || p.opacity < 0.6)) return 'glass';
     if (/cornea|lens|glass(?!es)/.test(nm)) return 'glass';
     if ((p.clearcoat || 0) > 0.5 || /(^|[^a-z])eye(?!lash|brow)/.test(nm) && p.hasMap) return 'eye';
-    if (/teeth|tooth/.test(nm)) return 'other';
+    if (/teeth|tooth|shoe|boot|glove|headband|headphone|headset|helmet|visor|glasses/.test(nm)) return /glasses/.test(nm) && (p.metalness || 0) >= 0.4 ? 'metal' : 'other';
     if (/skin|body|face|scalp|head/.test(nm)) return 'skin';
     // the sheen the Meshy / Emma skins carry in the GLB (warm rose sheen colour) marks a skin
     if (p.sheen && p.sheen[0] > 0.6 && p.sheen[1] > 0.3 && p.sheen[1] < 0.8 && p.sheen[2] < 0.6 && (p.metalness || 0) < 0.2) return 'skin';
@@ -128,7 +129,7 @@
   function kindParams(kind, tier) {
     const hi = tier === 'high';
     switch (kind) {
-      case 'skin':  return { rMin: 0.5, rMax: 0.62, f0: 0.028, spec: 1.0, rim: 1.0, fuzz: 0.5, wrap: hi ? 1 : 0, amb: 1.0 };
+      case 'skin':  return { rMin: 0.5, rMax: 0.62, f0: 0.028, spec: 1.0, rim: 1.0, fuzz: 0.5, wrap: hi ? 1 : 0, sss: tier === 'off' ? 0 : hi ? 1 : 0.45, amb: 1.0 };
       case 'cloth': return { rMin: 0.62, rMax: 0.92, f0: 0.04, spec: 0.55, rim: 0.7, fuzz: 1.0, wrap: 0, amb: 1.0 };
       case 'eye':   return { rMin: 0.0, rMax: 0.35, f0: 0.04, spec: 1.6, rim: 0.2, fuzz: 0, wrap: 0, amb: 0.8 };
       case 'metal': return { rMin: 0.25, rMax: 0.7, f0: 0.04, spec: 1.0, rim: 0.4, fuzz: 0, wrap: 0, amb: 0.8 };
@@ -175,7 +176,12 @@
   const CAP_VERTS = 90000;
 
   /* ───────── browser part ───────── */
-  const S = { THREE: null, envs: {}, roots: new Set(), acc: 0, last: 0, shadowSeen: new WeakSet(), stats: { mats: 0, meshesSmoothed: 0, vertsChanged: 0, smoothMs: 0, applied: 0, matcapGens: 0 }, tier: null, envKind: null, lastSrcKey: '' };
+  const S = { THREE: null, envs: {}, roots: new Set(), acc: 0, last: 0, shadowSeen: new WeakSet(), stats: { mats: 0, meshesSmoothed: 0, vertsChanged: 0, smoothMs: 0, applied: 0, matcapGens: 0 }, tier: null, envKind: null, sssCfg: null, sssByEnv: {}, lastSrcKey: '' };
+  function sssConfigFor(envName) {
+    const M = getSSS(); if (!M) return null;
+    if (!S.sssCfg) { const q = M.pickPresetFromSearch(search()); S.sssCfg = M.normalizeConfig(q || 'natural'); }
+    return (envName && S.sssByEnv[envName]) ? S.sssByEnv[envName] : S.sssCfg;
+  }
   const D = typeof document !== 'undefined' ? document : null;
   const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { } };
@@ -198,6 +204,7 @@
     E.tgt = JSON.parse(JSON.stringify(E.cur));
     E.u = { dirA: v3(E.cur.dirA), colA: v3(E.cur.colA), dirB: v3(E.cur.dirB), colB: v3(E.cur.colB), top: v3(E.cur.top), hor: v3(E.cur.hor), gnd: v3(E.cur.gnd), key: v3(E.cur.key), rim: v3(E.cur.rim), fill: v3(E.cur.fill), L: v3(E.cur.L),
       kAmb: u(0.6), kSpec: u(1), kRim: u(1), kWrap: u(0), kMat: u(0), kMatD: u(0) };
+    const M = getSSS(); if (M) Object.assign(E.u, M.makeUniforms(THREE, sssConfigFor(name)));
     E.mat = null; E.matTex = null; E.matSig = '';
     return E;
   }
@@ -210,6 +217,7 @@
     const studio = E.name === 'studio';
     E.u.kAmb.value = on && k !== 'matcap' ? (studio ? 0.5 : 0.6) : 0; E.u.kSpec.value = on && k !== 'matcap' ? 1 : 0; E.u.kRim.value = on ? 1 : 0; E.u.kWrap.value = t === 'high' ? 1 : 0;
     E.u.kMat.value = mat ? (k === 'matcap' ? 0.85 : 0.22) : 0; E.u.kMatD.value = mat ? (k === 'matcap' ? 0.8 : 0.2) : 0;
+    const M = getSSS(); if (M && E.u.kSSS) { const cfg = sssConfigFor(E.name); M.writeUniforms(E.u, cfg, M.tierStrength(t, cfg)); }
   }
   function ensureMatcap(E, force) {
     const THREE = E.THREE, k = envKind(); if (k === 'analytic' || tier() === 'off') return;
@@ -251,7 +259,10 @@
         out = out.add(rimSun.mul(3.6).add(cool.mul(2.0)).mul(U.kRim.mul(P.rim * INV_PI)));
         if (P.fuzz > 0) out = out.add(mix(U.hor, U.top, 0.5).mul(pow(one, 2.0)).mul(albK).mul(U.kRim.mul(P.fuzz * 0.6 * INV_PI)));
       }
-      if (wrap) {
+      const M = kind === 'skin' ? getSSS() : null;
+      if (M && U.kSSS) {
+        out = out.add(M.buildSSSNode(THREE, E, m, { N, Vv, ndv, alb, occ, L }));
+      } else if (wrap) {
         const nl = dot(N, L), w = 0.5, wr = saturate(nl.add(w).div(1 + w)), extra = max(wr.sub(saturate(nl)), 0.0).mul(float(1).sub(smoothstep(0.1, 0.6, nl)));
         out = out.add(alb.mul(vec3(1.0, 0.42, 0.26)).mul(U.key).mul(extra).mul(U.kWrap.mul(INV_PI)));
       }
@@ -298,6 +309,7 @@
     const prev = t.userData.dmCharLook;
     if (!(prev && prev.base !== undefined)) t.userData.dmCLBase = t.emissiveNode || null;
     const base = t.userData.dmCLBase || T3(THREE).materialEmissive;
+    if (kind === 'skin') { const M = getSSS(); if (M && M.applySkinMicroDetail) M.applySkinMicroDetail(THREE, E, t, tierNow); }
     t.emissiveNode = lookNode(THREE, E, t, kind, tierNow, base, P);
     t.userData.dmCharLook = { tier: tierNow, kind, base: 1 }; tuneTextures(t, tierNow); t.needsUpdate = true; S.stats.mats++;
     return t;
@@ -405,9 +417,26 @@
     S.tier = S.tier || liveTier(); for (const k of Object.keys(S.envs)) { strengths(S.envs[k]); ensureMatcap(S.envs[k], false); }
     return S.tier;
   }
-  const status = () => ({ tier: tier(), envKind: envKind(), stored: lsGet(LS), roots: S.roots.size, ...S.stats });
+  function setSSS(opts, envName) {
+    const M = getSSS(); if (!M) return null;
+    const base = sssConfigFor(envName);
+    const next = M.normalizeConfig(opts, base);
+    if (envName) S.sssByEnv[envName] = next;
+    else { S.sssCfg = next; S.sssByEnv = {}; }
+    for (const k of Object.keys(S.envs)) {
+      const E = S.envs[k];
+      if (!envName || k === envName) {
+        const cfg = sssConfigFor(k);
+        M.writeUniforms(E.u, cfg, M.tierStrength(tier(), cfg));
+      }
+    }
+    return next;
+  }
+  function getSSSConfig(envName) { const c = sssConfigFor(envName); return c ? Object.assign({}, c, { color: c.color.slice() }) : null; }
+  function sssPresets() { const M = getSSS(); return M ? Object.keys(M.PRESETS) : []; }
+  const status = () => ({ tier: tier(), envKind: envKind(), stored: lsGet(LS), roots: S.roots.size, sss: getSSSConfig(), ...S.stats });
 
-  const api = { tier, setTier, envKind, apply, refresh, forget, rigStudio, syncStudio, tick, status, S, envFor,
+  const api = { tier, setTier, setSSS, getSSS: getSSSConfig, sssPresets, envKind, apply, refresh, forget, rigStudio, syncStudio, tick, status, S, envFor,
     pickTier, pickEnvKind, norm, smoothNormals, seamStats, deriveEnv, foldBounce, classify, kindParams, matcapPixel, matcapBytes, matcapPalette, MATCAP_SCALE, STUDIO, ANISO, TIERS };
   api.core = { pickTier, pickEnvKind, norm, smoothNormals, seamStats, deriveEnv, foldBounce, classify, kindParams, matcapPixel, matcapBytes, matcapPalette, MATCAP_SCALE, STUDIO, ANISO, TIERS };
   return { api };
