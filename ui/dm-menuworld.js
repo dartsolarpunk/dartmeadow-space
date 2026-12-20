@@ -111,21 +111,21 @@
     const map = modest ? 512 : 1024;
     // Editor: a dim overhead lamp (not a sun). Cards keep the slightly brighter but still moody selection bay.
     return {
-      hemi: { sky: 0x8ea0c4, ground: 0x2a2424, intensity: cards ? 0.55 : 0.22 },
-      key: { dir: [1.2, 2.2, 1.6], color: 0xffe2c0, intensity: cards ? 1.05 : 0.28 },   // no sun glare in the editor
+      hemi: { sky: 0x8ea0c4, ground: 0x2a2424, intensity: cards ? 0.48 : 0.34 },
+      key: { dir: [1.35, 2.35, 1.75], color: 0xffe4c4, intensity: cards ? 1.35 : 0.85 },   // balanced key with shadows; avoids face washout
       spot: {
         pos: cards ? [0.4, 7.2, 3.2] : [0.12, 3.62, 0.55],
         target: cards ? [0, 0.15, -1.2] : [0, 0.04, 0.08],
-        color: 0xffefd4, intensity: cards ? 64 : 22,
-        angle: cards ? 0.7 : 0.62, penumbra: cards ? 0.58 : 0.74, distance: cards ? 28 : 11, decay: 2,
-        shadow: !modest, map: map, bias: -0.00022, normalBias: 0.035, near: cards ? 1.2 : 0.55, far: cards ? 22 : 9.5
+        color: 0xffefd4, intensity: cards ? 28 : 18,
+        angle: cards ? 0.7 : 0.62, penumbra: cards ? 0.65 : 0.76, distance: cards ? 28 : 11, decay: 2,
+        shadow: !modest, map: map, bias: -0.00022, normalBias: 0.032, near: cards ? 1.2 : 0.55, far: cards ? 22 : 9.5
       },
       // almost-vertical lamp directional: a visible puddle shadow under the Articren (spot shadows alone wash out under hemi/fill)
-      lamp: { dir: [0.16, 4.1, 0.28], color: 0xffefd4, intensity: cards ? 0.7 : 0.48, size: cards ? 5.5 : 3.2, near: 0.35, far: cards ? 16 : 9.5, shadow: true, map: map },
-      rim: { dir: cards ? [-2.2, 2.6, -6.5] : [-1.6, 1.6, -2.6], color: 0x8fb0ff, intensity: cards ? 0.7 : 0.36 },
-      fill: { dir: cards ? [-5.0, 1.4, 3.2] : [-1.4, 0.35, 1.5], color: 0xffc8a0, intensity: cards ? 0.22 : 0.08 },
-      kick: { dir: cards ? [0.2, 8, -1.5] : [0.1, 3.6, -0.4], color: 0xfff6e8, intensity: cards ? 0.18 : 0.06 },
-      fixture: { color: 0xfff3e4, intensity: cards ? 9 : 2.2, distance: cards ? 10 : 5.2, decay: 2 }
+      lamp: { dir: [0.16, 4.1, 0.28], color: 0xffefd4, intensity: cards ? 0.62 : 0.46, size: cards ? 5.5 : 3.2, near: 0.35, far: cards ? 16 : 9.5, shadow: true, map: map },
+      rim: { dir: cards ? [-2.2, 2.6, -6.5] : [-1.6, 1.6, -2.6], color: 0x8fb0ff, intensity: cards ? 0.58 : 0.36 },
+      fill: { dir: cards ? [-5.0, 1.4, 3.2] : [-1.4, 0.35, 1.5], color: 0xffc8a0, intensity: cards ? 0.24 : 0.12 },
+      kick: { dir: cards ? [0.2, 8, -1.5] : [0.1, 3.6, -0.4], color: 0xfff6e8, intensity: cards ? 0.14 : 0.06 },
+      fixture: { color: 0xfff3e4, intensity: cards ? 4.5 : 2.0, distance: cards ? 10 : 5.2, decay: 2 }
     };
   }
   const swayAt = (t, amp) => ({ x: Math.sin(t * 0.23) * amp + Math.sin(t * 0.071) * amp * 0.6, y: Math.sin(t * 0.31 + 1.3) * amp * 0.25 });
@@ -370,8 +370,11 @@
     if (!hemi) scene.traverse((ob) => { if (!hemi && ob.isHemisphereLight) hemi = ob; });
     if (!hemi) { hemi = new THREE.HemisphereLight(R.hemi.sky, R.hemi.ground, R.hemi.intensity); scene.add(hemi); lights.push(hemi); }
     else { hemi.color.setHex(R.hemi.sky); hemi.groundColor.setHex(R.hemi.ground); hemi.intensity = R.hemi.intensity; }
-    if (existing.key) { existing.key.color.setHex(R.key.color); existing.key.intensity = R.key.intensity; existing.key.position.set(R.key.dir[0], R.key.dir[1], R.key.dir[2]); }
-    else addDir(R.key.color, R.key.intensity, R.key.dir);
+    const keyL = existing.key || addDir(R.key.color, R.key.intensity, R.key.dir);
+    keyL.color.setHex(R.key.color); keyL.intensity = R.key.intensity; keyL.position.set(R.key.dir[0], R.key.dir[1], R.key.dir[2]);
+    if (typeof window !== 'undefined' && window.DMHybridShadows && window.DMHybridShadows.configureKeyShadow) {
+      window.DMHybridShadows.configureKeyShadow(keyL, { mapSize: R.spot.map || 1024, half: kind === 'cards' ? 4.0 : 2.2, near: 0.4, far: 16, bias: -0.00025, normalBias: 0.028, radius: 2.5 });
+    } else { keyL.castShadow = true; }
     if (existing.rim) { existing.rim.color.setHex(R.rim.color); existing.rim.intensity = R.rim.intensity; existing.rim.position.set(R.rim.dir[0], R.rim.dir[1], R.rim.dir[2]); }
     else addDir(R.rim.color, R.rim.intensity, R.rim.dir);
     const fill = addDir(R.fill.color, R.fill.intensity, R.fill.dir);

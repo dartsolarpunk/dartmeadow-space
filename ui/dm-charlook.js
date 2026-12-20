@@ -30,6 +30,7 @@
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const lerp = (a, b, t) => a + (b - a) * t;
   const getSSS = () => (W && W.DMSkinSSS) || (typeof require === 'function' ? (() => { try { return require('./dm-skin-sss.js'); } catch (e) { return null; } })() : null);
+  const getHybrid = () => (W && W.DMHybridShadows) || (typeof require === 'function' ? (() => { try { return require('./dm-hybrid-shadows.js'); } catch (e) { return null; } })() : null);
 
   /* ───────── pure: tier ───────── */
   const norm = (s) => { s = String(s == null ? '' : s).toLowerCase(); return s === '0' || s === 'false' || s === 'no' ? 'off' : s === '1' || s === 'true' ? 'low' : TIERS.indexOf(s) >= 0 ? s : null; };
@@ -205,6 +206,7 @@
     E.u = { dirA: v3(E.cur.dirA), colA: v3(E.cur.colA), dirB: v3(E.cur.dirB), colB: v3(E.cur.colB), top: v3(E.cur.top), hor: v3(E.cur.hor), gnd: v3(E.cur.gnd), key: v3(E.cur.key), rim: v3(E.cur.rim), fill: v3(E.cur.fill), L: v3(E.cur.L),
       kAmb: u(0.6), kSpec: u(1), kRim: u(1), kWrap: u(0), kMat: u(0), kMatD: u(0) };
     const M = getSSS(); if (M) Object.assign(E.u, M.makeUniforms(THREE, sssConfigFor(name)));
+    const H = getHybrid(); if (H) Object.assign(E.u, H.makeUniforms(THREE));
     E.mat = null; E.matTex = null; E.matSig = '';
     return E;
   }
@@ -218,6 +220,7 @@
     E.u.kAmb.value = on && k !== 'matcap' ? (studio ? 0.5 : 0.6) : 0; E.u.kSpec.value = on && k !== 'matcap' ? 1 : 0; E.u.kRim.value = on ? 1 : 0; E.u.kWrap.value = t === 'high' ? 1 : 0;
     E.u.kMat.value = mat ? (k === 'matcap' ? 0.85 : 0.22) : 0; E.u.kMatD.value = mat ? (k === 'matcap' ? 0.8 : 0.2) : 0;
     const M = getSSS(); if (M && E.u.kSSS) { const cfg = sssConfigFor(E.name); M.writeUniforms(E.u, cfg, M.tierStrength(t, cfg)); }
+    const H = getHybrid(); if (H && E.u.uHybridContact) H.writeUniforms(E.u, null, t === 'off' ? 0 : (t === 'low' ? 0.7 : 1.0));
   }
   function ensureMatcap(E, force) {
     const THREE = E.THREE, k = envKind(); if (k === 'analytic' || tier() === 'off') return;
@@ -233,7 +236,10 @@
     const P = kindK, U = E.u, INV_PI = 1 / Math.PI, useMat = envKind() !== 'analytic', useAna = envKind() !== 'matcap', wrap = tierNow === 'high' && P.wrap > 0;
     return Fn(() => {
       const N = normalize(normalWorld), Vv = normalize(cameraPosition.sub(positionWorld)), ndv = saturate(dot(N, Vv)), alb = diffuseColor.rgb, r = roughness;
-      const occ = m.aoNode ? m.aoNode : (m.aoMap ? materialAO : float(1)), L = normalize(U.L);
+      const baseOcc = m.aoNode ? m.aoNode : (m.aoMap ? materialAO : float(1)), L = normalize(U.L);
+      const H = getHybrid();
+      const occ = (H && U.uHybridContact) ? H.buildContactVisNode(THREE, E, { N, Vv, L, ndv, occ: baseOcc }) : baseOcc;
+      const iblBoost = (H && U.uHybridIbl) ? U.uHybridIbl : float(1.0);
       const f0 = mix(vec3(P.f0), alb, metalness), one = float(1).sub(ndv), f5 = pow(one, 5.0);
       const F = f0.add(max(vec3(float(1).sub(r)), f0).sub(f0).mul(f5));
       let out = base;
@@ -241,13 +247,13 @@
       if (useAna) {
         const up = N.y, skyN = mix(U.hor, U.top, saturate(up)), irr = mix(U.gnd, skyN, smoothstep(-0.4, 0.4, up));
         const boxA = U.colA.mul(saturate(dot(N, normalize(U.dirA))).mul(0.5).add(0.15)), boxB = U.colB.mul(saturate(dot(N, normalize(U.dirB))).mul(0.5).add(0.1));
-        out = out.add(kd.mul(irr.add(boxA).add(boxB)).mul(occ).mul(U.kAmb.mul(P.amb * INV_PI)));
+        out = out.add(kd.mul(irr.add(boxA).add(boxB)).mul(occ).mul(U.kAmb.mul(iblBoost).mul(P.amb * INV_PI)));
         const R = reflect(Vv.negate(), N), blur = r.mul(r), sky = mix(U.hor, U.top, pow(saturate(R.y), 0.6)), below = mix(U.hor, U.gnd, saturate(R.y.negate().mul(2.0)));
         let rad = mix(below, sky, smoothstep(-0.12, 0.12, R.y));
         const lo = mix(float(0.7), float(0.1), blur), bA = smoothstep(lo, float(1.0), dot(R, normalize(U.dirA))), bB = smoothstep(lo, float(1.0), dot(R, normalize(U.dirB)));
         rad = rad.add(U.colA.mul(bA)).add(U.colB.mul(bB));
         rad = mix(rad, irr, blur.mul(0.7));
-        out = out.add(rad.mul(F).mul(saturate(occ.mul(0.5).add(ndv.mul(0.6)))).mul(U.kSpec.mul(P.spec * INV_PI)));
+        out = out.add(rad.mul(F).mul(saturate(occ.mul(0.6).add(ndv.mul(0.5)))).mul(U.kSpec.mul(iblBoost).mul(P.spec * INV_PI)));
       }
       if (useMat) {
         const uv = vec2(normalView.x, normalView.y).mul(0.5).add(0.5), sd = texture(E.matTex, uv).level(float(5.0)).rgb.mul(MATCAP_SCALE), sg = texture(E.matTex, uv).level(r.mul(4.0)).rgb.mul(MATCAP_SCALE);
@@ -358,9 +364,15 @@
   // studio rig: warm key upper front-left, cool rim behind, warm bounce below; the studio env reads the same numbers.  Returns the lights (the studio owns / disposes them).
   function rigStudio(scene, THREE, o) {
     const T = THREE, E = envFor(T, 'studio'), St = STUDIO, rig = {};
-    const hemi = new T.HemisphereLight(0x8c97c8, 0x5a3322, 0.55), key = new T.DirectionalLight(0xffd9b0, 2.4), rim = new T.DirectionalLight(0x7090ff, 1.6), fill = new T.DirectionalLight(0xffa078, 0.35);
+    const hemi = new T.HemisphereLight(0x8c97c8, 0x5a3322, 0.55), key = new T.DirectionalLight(0xffd9b0, 2.2), rim = new T.DirectionalLight(0x7090ff, 1.45), fill = new T.DirectionalLight(0xffa078, 0.35);
     key.position.set(St.dir[0] * 4, St.dir[1] * 4, St.dir[2] * 4); rim.position.set(St.rimDir[0] * 4, St.rimDir[1] * 4, St.rimDir[2] * 4); fill.position.set(0.6, -0.8, 1.4);
-    [hemi, key, rim, fill].forEach((l) => scene.add(l)); Object.assign(rig, { hemi, key, rim, fill, env: E });
+    if (key.target && key.target.position) key.target.position.set(0, 0.9, 0);
+    const H = getHybrid();
+    if (H && H.configureKeyShadow) { H.configureKeyShadow(key, { mapSize: 1024, half: 1.9, near: 0.4, far: 12, bias: -0.00025, normalBias: 0.028, radius: 2.5 }); }
+    else { key.castShadow = true; if (key.shadow) { key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.00025; key.shadow.normalBias = 0.028; } }
+    [hemi, key, rim, fill].forEach((l) => scene.add(l));
+    if (key.target) scene.add(key.target);
+    Object.assign(rig, { hemi, key, rim, fill, env: E });
     const k = St.key, d = St.dir; E.tgt = E.cur = { dirA: d, colA: mul3(k, 0.22), dirB: St.rimDir, colB: mul3(St.rim, 0.28), top: St.skyTop, hor: St.skyHor, gnd: St.ground, key: [k[0] * 0.8, k[1] * 0.8, k[2] * 0.8], rim: mul3(St.rim, 0.5), fill: St.fill, L: d };
     writeEnv(E); strengths(E); ensureMatcap(E, true); return rig;
   }
@@ -378,9 +390,9 @@
   // per-frame: at 4 Hz read the scene's own lights, derive the env, ease towards it (uniform writes only).  ctx: { scene, dt, sunDir?:Vector3 (toward the sun), day?, sunLight?:PointLight (flight), pos?:Vector3 (the character) }
   function tick(dt, ctx) {
     try {
-      if (!S.THREE || !ctx || !ctx.scene) return; const t = tier(); const E = S.envs.game; if (!E || t === 'off') return;
-      const now = typeof performance !== 'undefined' ? performance.now() : 0; if (now - S.last < 8) return; S.last = now;
-      S.acc += dt || 0.016; if (S.acc >= 0.25 || !S.srcDone) { S.acc = 0; S.srcDone = true; gather(E, ctx); ensureMatcapSlow(E, now); }
+      if (!S.THREE || !ctx || !ctx.scene) return; const t = tier(); const envName = ctx.env || 'game'; const E = S.envs[envName]; if (!E || t === 'off') return;
+      const now = typeof performance !== 'undefined' ? performance.now() : 0; if (now - (E._last || 0) < 8) return; E._last = now;
+      E._acc = (E._acc || 0) + (dt || 0.016); if (E._acc >= 0.25 || !E._srcDone) { E._acc = 0; E._srcDone = true; gather(E, ctx); ensureMatcapSlow(E, now); }
       const k = 1 - Math.exp(-(dt || 0.016) * 3.2), a = E.cur, b = E.tgt; for (const key of V3) for (let i = 0; i < 3; i++) a[key][i] += (b[key][i] - a[key][i]) * k; writeEnv(E);
     } catch (e) { if (!S.warned) { S.warned = 1; try { console.warn('[charlook] tick', e); } catch (_) { } } }
   }

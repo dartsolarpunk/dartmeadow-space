@@ -754,8 +754,8 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
       for (let k = 0; k < K * 2; k++) {
         const o = (s2 * K * 2 + k) * 3;
         if (!t || !(m > 1e-6)) { col[o] = colBase[o]; col[o + 1] = colBase[o + 1]; col[o + 2] = colBase[o + 2]; continue; }
-        const r = Math.max(0.35, Math.min(2.4, (0.2126 * colBase[o] + 0.7152 * colBase[o + 1] + 0.0722 * colBase[o + 2]) / m));
-        col[o] = t[0] * r; col[o + 1] = t[1] * r; col[o + 2] = t[2] * r;
+        const r = Math.max(0.45, Math.min(1.45, (0.2126 * colBase[o] + 0.7152 * colBase[o + 1] + 0.0722 * colBase[o + 2]) / m));
+        col[o] = Math.min(0.78, t[0] * r); col[o + 1] = Math.min(0.78, t[1] * r); col[o + 2] = Math.min(0.78, t[2] * r);
       }
     }
     colAttr.needsUpdate = true; return any;
@@ -765,10 +765,10 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
   // across each ribbon's width. Ariel's file has no fuzz block, so her material is unchanged.
   const FZ = meta.fuzz || null;
   const mat = new (FZ && THREE.MeshPhysicalMaterial ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial)({
-    vertexColors: true, color: 0xffffff, roughness: meta.roughness ?? 0.86, metalness: meta.metalness ?? 0,
+    vertexColors: true, color: 0xffffff, roughness: Math.max(0.82, meta.roughness ?? 0.86), metalness: meta.metalness ?? 0,
     side: THREE.DoubleSide, envMapIntensity: 0
   });
-  if ('specularIntensity' in mat) mat.specularIntensity = 0.16;
+  if ('specularIntensity' in mat) mat.specularIntensity = 0.13;
   if ('sheen' in mat && !FZ) { mat.sheen = 0; if (mat.sheenRoughness != null) mat.sheenRoughness = 1; }
   mat.envMap = null;
   // fuzz.glow: a little self-light from the strand colour so dark yarn still reads in a dim room (no lights added)
