@@ -738,6 +738,21 @@
         if (!B) { if (duoSeat && !IN.on) { duoWide = false; seatA(false); pose(t); root.updateMatrixWorld(true); fit(); } return; }
         setTimeout(() => { if (!MS.disposed) { loadClips(A); loadClips(B); } }, 2500);
       });
+      // (v390) trio: Anya joins Ariel and Emma on the desert rock (centre, a little behind), once Emma is seated.
+      const pCdef = DUO_WANT && window.DMChars && DMChars.get ? DMChars.get('anya') : null;
+      if (pCdef && pCdef.ready && pCdef.mesh) {
+        Promise.race([gltfP(pCdef.mesh), new Promise((_, rej) => setTimeout(() => rej(new Error('anya timeout')), 20000))]).catch((e) => { info('third Articren not loaded:', e && e.message); return null; }).then((gC) => {
+          if (MS.disposed || !gC || !B || IN.on || window.__JOTS_INTRO) return;
+          try {
+            C3 = buildCompanion(gC, pCdef, { x: 0.0, z: -0.42, yaw: 0 });
+            SEAT_X = -0.72; seatA(true);
+            B.seatShift = -0.16; B.holder.position.x += 0.16;
+            poseSeated(C3, 3.1); C3.root.updateMatrixWorld(true); pose(t); poseSeated(B, t + 7.3);
+            info('third Articren on the rock:', pCdef.name);
+            setTimeout(() => { if (!MS.disposed) loadClips(C3); }, 2500);
+          } catch (e) { info('third Articren failed:', e && e.message); C3 = null; }
+        });
+      }
       // a first look at the hip pose so shoulders sit sensibly even before the first frame
       /* camera + render loop */
       const clock = new THREE.Clock(); let t = 0, last = performance.now(), ema = 16, adj = 0, menuT = -1, framesSeen = 0;
@@ -1013,15 +1028,17 @@
         const bA = pilot === 'ariel' ? o.board : (o.board2 || null), bB = pilot === 'emma' ? o.board : (o.board2 || null);
         const shareA = pilot === 'ariel' ? !!o.sharedTex : !!o.sharedTex2, shareB = pilot === 'emma' ? !!o.sharedTex : !!o.sharedTex2;
         const clone = (b) => { const c = b.clone(true); c.userData = Object.assign({}, b.userData, { duoClone: true }); return c; };   // no companion board handed in: a clone of hers (shares geometry / materials; never disposed)
+        const trio = !!(C3 && C3.clips && C3.clips.walk && C3.clips.step);   // (v390) three Articren fly off together when Anya and her clips are in
         const boards = [bA || clone(bB || o.board), bB || clone(bA || o.board)];
+        if (trio) boards.push(clone(bA || bB || o.board));
         if (o.board === IN.parked) IN.parked = null; if (IN.warmed === o.board) IN.warmed = null;
         IN.qFlip = IN.qFlip || new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
         const rb = new THREE.Box3().setFromObject(boulder), gY = surfY(rb.min.x - 3, 0, [ground]);
         IN.yClear = Math.max(rb.max.y, new THREE.Box3().setFromObject(ground).max.y) + 0.05;
-        DU = { _bb: new THREE.Box3(), rb: rb.clone(), t: 0, P: [], boards, share: [shareA, shareB], inBay: false, bay: null, flew: false, warp: null, scene, camLook: new THREE.Vector3().copy(TARGET), camPos: new THREE.Vector3(), mid: new THREE.Vector3(), Hmid: new THREE.Vector3() };
+        DU = { _bb: new THREE.Box3(), rb: rb.clone(), t: 0, P: [], boards, share: [shareA, shareB, false], inBay: false, bay: null, flew: false, warp: null, scene, camLook: new THREE.Vector3().copy(TARGET), camPos: new THREE.Vector3(), mid: new THREE.Vector3(), Hmid: new THREE.Vector3() };
         const NOSE = new THREE.Vector3(0, 0, -1), rideYaw = Math.atan2(NOSE.x, NOSE.z);
-        [A, B].forEach((X, i) => {
-          const side = i === 0 ? -1 : 1, b = boards[i], d = {};
+        (trio ? [A, B, C3] : [A, B]).forEach((X, i) => {
+          const side = trio ? [-1, 1, 0][i] : (i === 0 ? -1 : 1), b = boards[i], d = {};
           X.headFwd = X.headFwd || headForward(X);
           X.root.updateMatrixWorld(true);
           // board size from what is on screen: her bone-chain height x the gameplay board:rider ratio over the board's own world length (as the v151 intro)
@@ -1032,9 +1049,10 @@
           b.traverse(m => { if (m.isMesh) { m.castShadow = true; m.frustumCulled = false; } });
           b.rotation.order = 'XYZ'; boardQ(NOSE, b.quaternion); b.position.set(0, gY + 0.32, 0); b.updateMatrixWorld(true);
           let pb = new THREE.Box3().setFromObject(b); const sz = pb.getSize(new THREE.Vector3()), Lb = Math.max(sz.x, sz.z), Wb = Math.max(0.3, Math.min(sz.x, sz.z)); d.Lb = Lb; d.Wb = Wb;
-          const edge = side < 0 ? rb.min.x : rb.max.x, lane = edge + side * 0.38;
+          const edge = side < 0 ? rb.min.x : (side > 0 ? rb.max.x : (rb.min.x + rb.max.x) * 0.5), lane = side === 0 ? edge : edge + side * 0.38;
           // parked: beside her side of the rock, behind it, nose away (toward the horizon), tail end just behind the rock's back
-          b.position.x += side < 0 ? (edge - 0.75) - pb.max.x : (edge + 0.75) - pb.min.x;
+          if (side === 0) b.position.x += 0 - (pb.min.x + pb.max.x) * 0.5;   // (v390) Anya's board parks centred behind the rock
+          else b.position.x += side < 0 ? (edge - 0.75) - pb.max.x : (edge + 0.75) - pb.min.x;
           b.position.z += (rb.min.z + 0.35) - pb.max.z; b.updateMatrixWorld(true); pb = new THREE.Box3().setFromObject(b);
           // keep the deck clearly above the rock / ground (the approach used to slide through the boulder)
           { const midX = (pb.min.x + pb.max.x) * 0.5, midZ = (pb.min.z + pb.max.z) * 0.5;
@@ -1060,7 +1078,7 @@
           d.walkDur = Math.max(2.0, Math.min(6.0, d.len / 1.25));
           d.stepDur = X.clips.step ? Math.max(0.7, Math.min(1.15, X.clips.step.duration * 0.85)) : 0.9;
           // timeline
-          d.dl = i === 0 ? 0 : 0.35; d.TF = 3.4;
+          d.dl = i === 0 ? 0 : (i === 1 ? 0.35 : 0.7);   // (v390) staggered trio departure d.TF = 3.4;
           d.tR0 = 3.0 + d.dl * 0.6; d.tR1 = d.tR0 + 1.4; d.tW0 = d.tR1 - 0.15; d.tW1 = d.tW0 + d.walkDur; d.tS0 = d.tW1; d.tL = d.tS0 + d.stepDur;
           // fly-in from behind the camera, past her side of the rock, decelerating into the hover
           const cw = camera.position;
@@ -1088,8 +1106,8 @@
           d.jets = mkJets(b, o.trail); d.jets.group.visible = false; scene.add(d.jets.group);
           X.du = d; DU.P.push(X);
         });
-        DU.tDep = Math.max(A.du.tL, B.du.tL) + 1.3; DU.tBay = DU.tDep + 5.2; DU.tFly = DU.tBay + 5.0;
-        DU.Hmid.copy(A.du.H).add(B.du.H).multiplyScalar(0.5);
+        DU.tDep = Math.max(...DU.P.map(X => X.du.tL)) + 1.3; DU.tBay = DU.tDep + 5.2; DU.tFly = DU.tBay + 5.0;
+        DU.Hmid.set(0, 0, 0); DU.P.forEach(X => DU.Hmid.add(X.du.H)); DU.Hmid.multiplyScalar(1 / DU.P.length);
         DU.dep = DU.P.map(() => ({ s: 0, v: 0 }));
         // clean dark cross-dissolve (full-frame, never a 2D white elliptical gradient)
         try { const wv = document.createElement('div'); wv.className = 'ms-dissolve'; wv.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;z-index:1;background:#05070c';
@@ -1201,15 +1219,15 @@
           const bay = DU.bay, tb = t - DU.tBay, c = bay.cam;
           if (c.aspect !== camera.aspect) { c.aspect = camera.aspect; c.updateProjectionMatrix(); }
           const k = smooth(0, 6, tb); c.position.set(0.6 * Math.sin(tb * 0.2), bay.Hy * (0.5 - 0.1 * k), bay.Lz * (0.42 - 0.1 * k));
-          DU.mid.copy(A.du.board.position).add(B.du.board.position).multiplyScalar(0.5); DU.mid.y += 0.8;
+          DU.mid.set(0, 0, 0); DU.P.forEach(X => DU.mid.add(X.du.board.position)); DU.mid.multiplyScalar(1 / DU.P.length); DU.mid.y += 0.8;
           DU.camLook.lerp(DU.mid, tb < 0.1 ? 1 : 0.06); c.lookAt(DU.camLook); bay.tick(tb); return;
         }
         // dolly back so walks and step-ons stay in frame; after lift-off follow from behind/above without pitching into empty sky
-        const k1 = smooth(2.4, Math.min(A.du.tW0, B.du.tW0) + 1.2, t), kd = smooth(DU.tDep, DU.tDep + 4.2, t);
+        const k1 = smooth(2.4, Math.min(...DU.P.map(X => X.du.tW0)) + 1.2, t), kd = smooth(DU.tDep, DU.tDep + 4.2, t);
         camera.position.x += 0; camera.position.y += 0.55 * k1 + 0.85 * kd; camera.position.z += 2.6 * k1 + 1.4 * kd;
         _dq.v.copy(TARGET); _dq.v.y += 0.15 * k1;
         if (k1 > 0) { DU.mid.set(0, TARGET.y + 0.2, 0); _dq.v.lerp(DU.mid, 0.35 * k1); }
-        if (kd > 0) { DU.mid.copy(A.du.board.position).add(B.du.board.position).multiplyScalar(0.5); DU.mid.y += 0.35; _dq.v.lerp(DU.mid, 0.75 * kd); }
+        if (kd > 0) { DU.mid.set(0, 0, 0); DU.P.forEach(X => DU.mid.add(X.du.board.position)); DU.mid.multiplyScalar(1 / DU.P.length); DU.mid.y += 0.35; _dq.v.lerp(DU.mid, 0.75 * kd); }
         camAvoid(camera.position);
         DU.camLook.lerp(_dq.v, 0.12); camera.lookAt(DU.camLook);
       };
@@ -1221,7 +1239,7 @@
           if (!d.lockM) { d.hp.copy(d.Dl); d.board.updateMatrixWorld(true); d.board.localToWorld(d.hp); X.holder.position.copy(d.hp); X.holder.quaternion.copy(d.rideQ); X.holder.updateMatrixWorld(true); d.lockM = new THREE.Matrix4().copy(d.board.matrixWorld).invert().multiply(X.holder.matrixWorld); }
           d.bayIn = new THREE.Vector3(d.side * (d.Wb * 0.5 + 1.6), bay.Hy * 0.55, -bay.Lz / 2 - d.Lb * 1.4); d.bayPark = new THREE.Vector3(d.side * (d.Wb * 0.5 + 0.9), bay.deckY + 0.6, -bay.Lz * 0.06);
           d.bayQ = boardQ(new THREE.Vector3(0, 0, 1), new THREE.Quaternion()); });
-        try { hair && hair.reset && hair.reset(); B && B.hair && B.hair.reset && B.hair.reset(); } catch (e) {}   // the heads jumped scenes: re-seed the strands, no whip
+        try { hair && hair.reset && hair.reset(); B && B.hair && B.hair.reset && B.hair.reset(); C3 && C3.hair && C3.hair.reset && C3.hair.reset(); } catch (e) {}   // the heads jumped scenes: re-seed the strands, no whip
         info('cargo bay arrival');
       };
       const duoBayBoard = (X, i, tb) => {
@@ -1402,13 +1420,14 @@ IN.D.copy(IN.Dl); b.localToWorld(IN.D); IN.D.y += 0.03;
         t += dt;
         if (IN.on) { if (IN.duo) { if (DU) duoPre(dt); } else introPre(dt); }
         if (IN.on || tAlive) trailTick(dt);
-        C.mixer.update(dt); if (B) B.C.mixer.update(dt);
+        C.mixer.update(dt); if (B) B.C.mixer.update(dt); if (C3) C3.C.mixer.update(dt);
         if (!IN.on || IN.duo) pose(t);
         if (IN.on) { face(t); if (!IN.duo) introSnap(); }
-        else { face(t); if (B) poseSeated(B, t + 7.3); }
+        else { face(t); if (B) poseSeated(B, t + 7.3); if (C3) poseSeated(C3, t + 3.1); }
         root.updateMatrixWorld(true);
         if (B) { if (IN.on) poseSeated(B, t + 7.3); B.root.updateMatrixWorld(true); }
-        if (!IN.on) { tickSeatCols(A); if (B) tickSeatCols(B); }
+        if (C3) { if (IN.on && !IN.duo) poseSeated(C3, t + 3.1); C3.root.updateMatrixWorld(true); }
+        if (!IN.on) { tickSeatCols(A); if (B) tickSeatCols(B); if (C3 && C3.cols) tickSeatCols(C3); }
         if (IN.duo && DU) duoPost();
         if (hair) { wind.set(IN.on ? (0.35 + 0.25 * Math.sin(t * 0.37)) : (0.08 + 0.05 * Math.sin(t * 0.31)), 0.01, IN.on ? (0.15 + 0.2 * Math.sin(t * 0.53 + 1)) : (0.04 + 0.03 * Math.sin(t * 0.47))); hair.params.wind.copy(wind); }
         if (B && B.hair && B.hair.params) { wind.set(IN.on ? (0.35 + 0.25 * Math.sin(t * 0.37 + 0.6)) : (0.08 + 0.05 * Math.sin(t * 0.31 + 0.6)), 0.01, IN.on ? (0.15 + 0.2 * Math.sin(t * 0.53 + 1.7)) : (0.04 + 0.03 * Math.sin(t * 0.47 + 0.8))); B.hair.params.wind.copy(wind); }
@@ -1445,6 +1464,7 @@ IN.D.copy(IN.Dl); b.localToWorld(IN.D); IN.D.y += 0.03;
         if (MS._dbg) { camera.position.copy(MS._dbg.pos); camera.lookAt(MS._dbg.target); }
         if (cv.clientWidth !== lw || cv.clientHeight !== lh) { lw = cv.clientWidth; lh = cv.clientHeight; if (lw > 1) { fit(); adj = -120; ema = 16; } }
         try { if (window.DMCharLook) window.DMCharLook.tick(dt, { THREE, scene: (DU && DU.inBay && DU.bay) ? DU.bay.scene : scene, env: 'menu' }); } catch (e) {}
+        try { if (window.DMSceneLight) { DMSceneLight.apply(scene, renderer, THREE); if (DU && DU.inBay && DU.bay) DMSceneLight.apply(DU.bay.scene, renderer, THREE); } } catch (e) {}
         if (draw !== false) { if (DU && DU.inBay && DU.bay) renderer.render(DU.bay.scene, DU.bay.cam); else renderer.render(scene, camera); }
         if (++framesSeen === 3 && !MS.ready) { MS.ready = true; cv.classList.add('ms-in'); document.dispatchEvent(new CustomEvent('menuscene-ready')); try { const mv = document.querySelector('.menu-version'); if (mv && !/scene b/.test(mv.textContent)) mv.textContent += ' · scene b7'; } catch (e) {} info('ready (' + (renderer.backend && renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2') + ', pr ' + pr.toFixed(2) + ')'); }
       };
@@ -1531,7 +1551,7 @@ IN.D.copy(IN.Dl); b.localToWorld(IN.D); IN.D.y += 0.03;
         MS.paused = true;
         return { ok: !!IN.on && !!IN.duo, tDep: DU && DU.tDep, tBay: DU && DU.tBay, tFly: DU && DU.tFly, tL: A && A.du && A.du.tL };
       };
-      MS._ctx = { introStart, introReset, introPrecompile, intro: IN, duo: () => DU, pilots: () => [A, B], duoReady: () => { try { return DUO_READY(); } catch (e) { return false; } }, loadClips: () => Promise.all([loadClips(A), loadClips(B)]), focus: startFocus, FOC, renderer, scene, camera, hair: () => hair, pose, setMenuOpen: () => { menuT = t; }, cv, holder, root, boulder, ground, P, bones, seek: (...a) => MS._seek && MS._seek(...a), debugLaunch: (...a) => MS._debugLaunch && MS._debugLaunch(...a) };
+      MS._ctx = { introStart, introReset, introPrecompile, intro: IN, duo: () => DU, pilots: () => [A, B, C3], duoReady: () => { try { return DUO_READY(); } catch (e) { return false; } }, loadClips: () => Promise.all([loadClips(A), loadClips(B)]), focus: startFocus, FOC, renderer, scene, camera, hair: () => hair, pose, setMenuOpen: () => { menuT = t; }, cv, holder, root, boulder, ground, P, bones, seek: (...a) => MS._seek && MS._seek(...a), debugLaunch: (...a) => MS._debugLaunch && MS._debugLaunch(...a) };
       MS.dispose = function () {
         MS.disposed = true; MS.ready = false; cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); window.removeEventListener('orientationchange', onResize); window.removeEventListener('pointermove', onPtr); window.removeEventListener('pointerdown', onDown); window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp);
         try { if (window.visualViewport) window.visualViewport.removeEventListener('resize', onResize); } catch (e) {}

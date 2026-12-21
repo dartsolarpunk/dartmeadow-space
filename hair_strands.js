@@ -206,7 +206,11 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
   if (magic !== 'DHS1') throw new Error('[hair] bad magic ' + magic);
   const jl = dv.getUint32(4, true);
   const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, jl)));
-  const dataStart = 12 + jl;
+  // (v390) DHS1 writers pad the JSON header with 0x00 bytes so the float payload starts on a 4-byte boundary
+  // (Anya groom: header ends at 1475, one pad byte, payload at 1476). Skip that padding; the old "12 + jl" read
+  // the payload one byte early (garbage / NaN positions, and "start offset of Float32Array" RangeError).
+  const rawStart = 12 + jl;
+  const dataStart = rawStart + ((4 - (((buf.byteOffset || 0) + rawStart) % 4)) % 4);
   const CFG = hairConfig(meta, opts);
   const clusterOf = (g) => CFG.clusters[g] || {};
   let off = dataStart;
@@ -713,12 +717,15 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
   }
   const col = new Float32Array(VERTS * 3);
   const base = meta.color || [0.005, 0.005, 0.006];
+  // (v390) Ariel: rich deep matte jet-black (natural Cherokee black). Scale her strand colours so the mean is sRGB ~#070708.
+  const ARIEL_BLACK_K = (!meta.fuzz && ((opts.config && opts.config.name) || 'Ariel') === 'Ariel') ? [0.00175 / Math.max(1e-6, base[0]), 0.00175 / Math.max(1e-6, base[1]), 0.00215 / Math.max(1e-6, base[2])] : null;
   let seed = 12345; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
   const GR0 = meta.gradient, GR = GR0;   // optional root→tip colour (+ streak strands), e.g. Madison's blue→violet yarn
   const wScale = new Float32Array(N); let anyW = false;
   for (let s = 0; s < N; s++) {
     const CL = clusterOf(group[s]), jit = CL.colorJitter || [0.75, 1.65], GR = CL.gradient || GR0, bs = CL.color || base;
     const v = jit[0] + rnd() * (jit[1] - jit[0]);
+    const bk = ARIEL_BLACK_K || [1, 1, 1];
     const KC = clumpOf && CFG.clumps ? CFG.clumps[meta.clusters[clumpOf[s]]] : null;
     const tn = (KC && KC.tint) || [1, 1, 1];
     wScale[s] = (CL.widthScale ?? 1) * ((KC && KC.widthScale) ?? 1); if (wScale[s] !== 1) anyW = true;
@@ -727,11 +734,11 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
       const vv = 0.85 + (v - 0.75) * 0.35;
       for (let k = 0; k < K * 2; k++) {
         const t = Math.max(0, Math.min(1, ((k >> 1) / (K - 1) - t0) / (1 - t0))), w = t * t * (3 - 2 * t), o = (s * K * 2 + k) * 3;
-        for (let c = 0; c < 3; c++) col[o + c] = (GR.root[c] * (1 - w) + tip[c] * w) * vv * tn[c];
+        for (let c = 0; c < 3; c++) col[o + c] = (GR.root[c] * (1 - w) + tip[c] * w) * vv * tn[c] * bk[c];
       }
       continue;
     }
-    for (let k = 0; k < K * 2; k++) { const o = (s * K * 2 + k) * 3; col[o] = bs[0] * v * tn[0]; col[o + 1] = bs[1] * v * tn[1]; col[o + 2] = bs[2] * v * tn[2]; }
+    for (let k = 0; k < K * 2; k++) { const o = (s * K * 2 + k) * 3; col[o] = bs[0] * v * tn[0] * bk[0]; col[o + 1] = bs[1] * v * tn[1] * bk[1]; col[o + 2] = bs[2] * v * tn[2] * bk[2]; }
   }
   const geo = new THREE.BufferGeometry();
   const aPos = new THREE.BufferAttribute(pos, 3); aPos.setUsage(THREE.DynamicDrawUsage);
@@ -770,11 +777,72 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
   });
   if ('specularIntensity' in mat) mat.specularIntensity = 0.13;
   if ('sheen' in mat && !FZ) { mat.sheen = 0; if (mat.sheenRoughness != null) mat.sheenRoughness = 1; }
+  // (v390) Ariel: matte jet-black base, low broad specular wash, subtle sheen only in direct strong light.
+  const ARIEL_BLACK = !FZ && (CFG.name || 'Ariel') === 'Ariel';
+  if (ARIEL_BLACK) {
+    mat.roughness = 0.84;
+    if ('specularIntensity' in mat) mat.specularIntensity = 0.24;
+    if ('sheen' in mat) { mat.sheen = 0.10; if (mat.sheenRoughness != null) mat.sheenRoughness = 0.75; if (mat.sheenColor) mat.sheenColor.setRGB(0.10, 0.09, 0.085); }
+  }
   mat.envMap = null;
   // fuzz.glow: a little self-light from the strand colour so dark yarn still reads in a dim room (no lights added)
   if (FZ && FZ.glow && GR && mat.emissive) { mat.emissive.setRGB((GR.root[0] + GR.tip[0]) / 2, (GR.root[1] + GR.tip[1]) / 2, (GR.root[2] + GR.tip[2]) / 2); mat.emissiveIntensity = FZ.glow; }
+  // (v390) CPU/WebGL fallback: Marschner R/TT/TRT sheen + Zinke dual scattering + volumetric self-shadow,
+  // matched to the GPU ribbon shader and always on. Credits: Marschner et al. 2003; Zinke et al. 2008 (Dual Scattering).
+  if (!FZ && !GR) {
+    const cpuU = { lDir: { value: new THREE.Vector3(0.42, 0.78, 0.46) }, headW: { value: new THREE.Vector3() } };
+    mat.userData.dmHairU = cpuU;
+    mat.onBeforeCompile = function (shader) {
+      shader.uniforms.uHairLDir = cpuU.lDir;
+      shader.uniforms.uHairHeadW = cpuU.headW;
+      shader.vertexShader = 'varying vec3 vDmHairW;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>\n  #ifdef USE_INSTANCING\n  {\n    float ci = float(gl_InstanceID);\n    if (ci > 0.5) {\n      vec3 nA = normalize(objectNormal + vec3(1e-5));\n      vec3 bA = normalize(cross(nA, vec3(0.0, 1.0, 0.0)) + vec3(1e-5, 0.0, 0.0));\n      float h1 = fract(sin(position.x * 12.9898 + position.y * 78.233 + ci * 37.719) * 43758.5453);\n      float ang = h1 * 6.2831853;\n      transformed += (nA * cos(ang) + bA * sin(ang)) * (0.0005 + 0.0008 * fract(h1 * 7.31));\n    }\n  }\n  #endif`).replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\n  vDmHairW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = 'uniform vec3 uHairLDir;\nuniform vec3 uHairHeadW;\nvarying vec3 vDmHairW;\n' + shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `{
+    vec3 Lw = normalize(uHairLDir + vec3(1e-5));
+    vec3 Vw = normalize(cameraPosition - vDmHairW + vec3(1e-6));
+    vec3 Nw = normalize(normal);
+    vec3 Tw = normalize(cross(cross(Nw, Vw), Nw) + vec3(1e-6));
+    vec3 alb = clamp(diffuseColor.rgb, 0.0, 1.0);
+    float ss = clamp(dot(Tw, Lw), -1.0, 1.0) + clamp(dot(Tw, Vw), -1.0, 1.0);
+    float MR = exp(-pow(ss + 0.10, 2.0) / 0.045);
+    float MTT = exp(-pow(ss - 0.05, 2.0) / 0.12) * pow(max(0.0, -dot(Vw, Lw)), 1.6);
+    float MTRT = exp(-pow(ss - 0.16, 2.0) / 0.07);
+    vec3 rel = vDmHairW - uHairHeadW;
+    float tw = dot(rel, Lw) / max(length(rel), 1e-4);
+    float depth = clamp(0.5 - 0.5 * tw, 0.0, 1.0);
+    float trans = exp(-depth * 1.35);
+    float litS = clamp(0.5 + 0.5 * tw, 0.0, 1.0);
+    float dmLum = clamp(dot(alb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    float jetK = 0.38 + smoothstep(0.002, 0.030, dmLum) * 0.62;
+    vec3 multi = (alb * alb * 0.9 + alb * 0.25 + vec3(0.012, 0.008, 0.006) * (0.12 + smoothstep(0.002, 0.030, dmLum) * 0.88)) * (trans * 0.55 + 0.18) * (0.35 + litS * 0.65) * 0.42;
+    vec3 lobe = vec3(0.98, 0.97, 0.99) * MR * (0.55 + litS * 0.45) * 0.26 + (sqrt(alb) * 0.85 + 0.05) * MTT * 0.55 + (alb * 1.25 + vec3(0.05, 0.035, 0.025)) * MTRT * 0.30;
+    float selfSh = clamp(1.0 - depth * 0.28, 0.56, 1.0);
+    vec3 addc = lobe * (trans * 0.6 + 0.4) + multi;
+    if (!(addc.x == addc.x)) addc = vec3(0.0);
+    gl_FragColor.rgb = gl_FragColor.rgb * selfSh + clamp(addc, 0.0, 1.2) * jetK;
+  }
+` + '#include <dithering_fragment>');
+    };
+    mat.customProgramCacheKey = function () { return 'dm-hair-marschner-dual-v390'; };
+  }
   if (FZ && 'sheen' in mat) { mat.sheen = FZ.sheen ?? 0.8; mat.sheenRoughness = FZ.sheenRoughness ?? 0.5; if (FZ.sheenColor) mat.sheenColor.setRGB(...FZ.sheenColor); }
-  const mesh = new THREE.Mesh(geo, mat);
+  // (v390) rendered child-strand multiplication: each simulated strand is drawn childMul times (instance 0 = the strand itself,
+  // instances 1..childMul-1 = deterministic copies offset in the strand's tangent/normal frame). Guide simulation is untouched,
+  // so physics cost stays flat. childMul comes from the groom metadata or the config params, else 3 when the strands are thin (widthRoot <= 2 mm).
+  const childMul = (() => {
+    const src = meta.childMultiplier ?? (CFG.params && CFG.params.childMultiplier) ?? P.childMultiplier;
+    let m = src != null ? Math.round(+src) : ((P.widthRoot <= 0.002) ? 3 : 1);
+    if (!(m >= 1)) m = 1;
+    if (typeof location !== 'undefined' && /[?&]hairchild=1\b/.test(location.search || '')) m = 1;
+    return Math.min(4, m);
+  })();
+  const mesh = (childMul > 1 && THREE.InstancedMesh) ? new THREE.InstancedMesh(geo, mat, childMul) : new THREE.Mesh(geo, mat);
+  if (mesh.isInstancedMesh) { mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage); }
   mesh.name = (CFG.name || 'Ariel') + 'HairStrands';
   mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = false;
   const camPos = new THREE.Vector3();
@@ -795,7 +863,31 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
     if (gpu === null) gpu = initGPU(renderer);
     if (gc === null && gpu) gc = initCompute(renderer);
     if (pendingDt > 0) { const d = pendingDt; pendingDt = 0; try { update(d); } catch (e) { if (!H._warned) { H._warned = 1; console.warn('[hair] update', e); } } }
+    if (gpu && gpu.U && gpu.U.lDir) { try { _hairLightUniforms(scene); } catch (e) {} }
+    if (mesh.material === mat && mat.userData.dmHairU) { try { _hairLightUniforms(scene, mat.userData.dmHairU); } catch (e) {} }
   };
+  // (v390) dominant light direction + cranial centre for the permanent Marschner / dual-scattering / self-shadow terms.
+  // Scratch vectors allocated once; the scene walk only reads. No per-frame allocations.
+  const _hlA = new THREE.Vector3(), _hlB = new THREE.Vector3();
+  function _hairLightUniforms(scene, cpuU) {
+    const LU = cpuU || (gpu && gpu.U);
+    if (!LU || !LU.lDir || !head) return;
+    head.updateWorldMatrix(true, false);
+    head.getWorldPosition(_hlA);
+    LU.headW.value.copy(_hlA);
+    let best = null, bestI = 0;
+    if (scene && scene.traverse) scene.traverse(function (o) {
+      if (!(o.isDirectionalLight || o.isSpotLight || o.isPointLight) || o.visible === false) return;
+      const inten = o.intensity || 0;
+      if (inten > bestI) { bestI = inten; best = o; }
+    });
+    if (best) {
+      best.getWorldPosition(_hlB);
+      if ((best.isDirectionalLight || best.isSpotLight) && best.target) { best.target.getWorldPosition(_hlA); _hlB.sub(_hlA); }
+      else _hlB.sub(LU.headW.value);
+      if (_hlB.lengthSq() > 1e-10) LU.lDir.value.copy(_hlB).normalize();
+    }
+  }
   root.add(mesh);
 
   /* ---------------- GPU ribbons (WebGPURenderer + TSL, either backend) ----------------
@@ -852,7 +944,8 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
       }
       const U = {
         M: uniform(new THREE.Matrix4()), Mi: uniform(new THREE.Matrix4()), cam: uniform(new THREE.Vector3()),
-        hc: uniform(new THREE.Vector3()), hcR2: uniform(0), hsc2: uniform(1), wR: uniform(P.widthRoot), wT: uniform(P.widthTip), cc: uniform(0), wOn: uniform(0), dyn: uniform(0)
+        hc: uniform(new THREE.Vector3()), hcR2: uniform(0), hsc2: uniform(1), wR: uniform(P.widthRoot), wT: uniform(P.widthTip), cc: uniform(0), wOn: uniform(0), dyn: uniform(0),
+        lDir: uniform(new THREE.Vector3(0.42, 0.78, 0.46)), headW: uniform(new THREE.Vector3())
       };
       const S0 = SDF || { ox: 0, oy: 0, oz: 0, inv: 1, nx: 2, ny: 2, nz: 2, unit: 1 };
       const sdfAt = (b) => textureLoad(tSdf, ivec2(b.mod(int(SW)), b.div(int(SW)))).x;
@@ -972,7 +1065,8 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
         const sv = U.cam.sub(pr); const svn = sv.div(sv.length().max(1e-9));
         const rad = textureLoad(tRad, ivec2(k, s)).xyz;
         const n = svn.mul(0.55).add(U.M.mul(vec4(rad, 0)).xyz.mul(0.45));
-        return { pos: pk.add(w.mul(wd).mul(side)), nrm: n };
+        const tgn = tg.div(tg.length().max(1e-6));
+        return { pos: pk.add(w.mul(wd).mul(side)), nrm: n, tg: tgn };
       };
       const aId = attribute('hsId', 'vec3'), aGk = attribute('hsGk', 'vec2');
       const GM = FZ && THREE.MeshPhysicalNodeMaterial ? THREE.MeshPhysicalNodeMaterial : THREE.MeshStandardNodeMaterial;
@@ -989,11 +1083,109 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
           gmat.alphaHash = true;
         }
       }
+      // (v390) GPU strand frame varyings for the permanent Marschner / dual-scattering shading
+      const vHairT = (!FZ && T.varying) ? T.varying(vec3(0, -1, 0), 'vHairT') : null;
+      const vHairN = (!FZ && T.varying) ? T.varying(vec3(0, 1, 0), 'vHairN') : null;
+      const vHairV = (!FZ && T.varying) ? T.varying(float(0.5), 'vHairV') : null;
+      const vHairS = (!FZ && T.varying) ? T.varying(float(0.5), 'vHairS') : null;
       gmat.positionNode = Fn(() => {
         const R = ribbon(aId.x, aId.y, aId.z, aGk.x, aGk.y);
         normalLocal.assign(R.nrm);
+        if (vHairT) {
+          vHairT.assign(R.tg);
+          vHairN.assign(R.nrm);
+          vHairV.assign(aId.y.div(float(Math.max(1, K - 1))));
+          if (vHairS) vHairS.assign(T.fract ? T.fract(T.sin(aId.x.mul(float(12.9898))).mul(float(43758.5453))) : float(0.5));
+        }
+        if (childMul > 1 && T.instanceIndex) {
+          const ci = float(T.instanceIndex);
+          const h1 = T.fract(T.sin(aId.x.mul(12.9898).add(ci.mul(78.233))).mul(43758.5453));
+          const h2 = T.fract(T.sin(aId.x.mul(39.3468).add(ci.mul(11.135))).mul(24634.6345));
+          const ang = h1.mul(6.2831853);
+          const tgN = T.normalize(R.tg);
+          const nrmP = R.nrm.sub(tgN.mul(T.dot(R.nrm, tgN)));
+          const nA = T.normalize(nrmP.add(vec3(1e-5, 0, 1e-5)));
+          const bA = T.normalize(tgN.cross(nA));
+          const vk = aId.y.div(float(Math.max(1, K - 1)));
+          // radius ~0.5-1.3 mm, zero at the flush root, opening toward the tip; instance 0 stays exactly on the simulated strand
+          const rad = float(0.0005).add(h2.mul(0.0008)).mul(T.smoothstep(float(0.0), float(0.10), vk)).mul(float(1.0).add(vk.mul(0.35)));
+          const off = nA.mul(T.cos(ang)).add(bA.mul(T.sin(ang))).mul(rad).mul(T.step(float(0.5), ci));
+          return R.pos.add(off);
+        }
         return R.pos;
       })();
+      if (vHairT && T.vertexColor && T.normalize && T.dot && T.pow && T.sqrt && T.max && T.smoothstep && T.cameraPosition && T.positionWorld) {
+        // (v390) root AO + per-strand variation + volumetric self-shadowing (cranial-dome depth along the light, root / inner layers)
+        gmat.colorNode = Fn(() => {
+          const vc = T.vertexColor();
+          const rootAO = float(0.74).add(T.smoothstep(float(0.0), float(0.32), vHairV).mul(float(0.26)));
+          const tipLift = float(1.0).add(vHairV.mul(vHairV).mul(float(0.10)));
+          const sh = (vHairS ? vHairS : float(0.5)).sub(float(0.5)).mul(float(0.14));
+          const melanin = vec3(float(1.0).add(sh.mul(0.85)), float(1.0).add(sh.mul(0.35)), float(1.0).sub(sh.mul(0.55)));
+          const relC = T.positionWorld.sub(U.headW);
+          const twL = T.dot(relC, T.normalize(U.lDir)).div(relC.length().max(1e-4));
+          const farSideC = T.clamp(float(0.5).sub(twL.mul(0.5)), 0.0, 1.0);
+          const rootOcc = float(1.0).sub(T.smoothstep(float(0.0), float(0.40), vHairV));
+          const innerOcc = float(1.0).sub(T.smoothstep(float(0.2), float(1.0), vHairV));
+          const selfSh = T.clamp(float(1.0).sub(farSideC.mul(0.28)).sub(rootOcc.mul(0.16)).sub(innerOcc.mul(0.06)), 0.56, 1.0);
+          if (childMul > 1 && T.instanceIndex) {
+            const hc = T.fract(T.sin(aId.x.mul(7.13).add(float(T.instanceIndex).mul(53.71))).mul(31245.123));
+            return vc.mul(melanin).mul(rootAO).mul(tipLift).mul(selfSh).mul(float(0.93).add(hc.mul(0.14)));
+          }
+          return vc.mul(melanin).mul(rootAO).mul(tipLift).mul(selfSh);
+        })();
+        if (!gmat.opacityNode) {
+          // (v390) soft tip alpha fade on the last ~12 % of every strand (alpha hash keeps it order-independent)
+          gmat.opacityNode = float(1.0).sub(T.smoothstep(float(0.88), float(1.0), vHairV).mul(float(0.85)));
+          gmat.alphaHash = true;
+        }
+        if (childMul > 1 && T.instanceIndex && T.materialRoughness) {
+          const hr = T.fract(T.sin(aId.x.mul(3.71).add(float(T.instanceIndex).mul(91.17))).mul(15731.743));
+          gmat.roughnessNode = T.clamp(T.materialRoughness.mul(float(0.92).add(hr.mul(0.16))), float(0.05), float(1.0));
+        }
+        // (v390) Permanent Marschner R / TT / TRT lobes + Zinke dual scattering + volumetric hair self-shadowing.
+        // Always on (desktop, tablet, phone): no tier or device switch strips these terms.
+        // Credits: Marschner, Jensen, Cammarano, Worley, Hanrahan 2003, "Light Scattering from Human Hair Fibers";
+        //          Zinke, Yuksel, Weber, Keyser 2008, "Dual Scattering Approximation for Fast Multiple Scattering in Hair".
+        gmat.emissiveNode = Fn(() => {
+          const vc = T.vertexColor();
+          const alb = T.max(vc, vec3(0.0));
+          const tDir = T.normalize(vHairT);
+          const nDir = T.normalize(vHairN);
+          const viewDir = T.normalize(T.cameraPosition.sub(T.positionWorld));
+          const L = T.normalize(U.lDir);
+          const H = T.normalize(L.add(viewDir));
+          const sinSum = T.clamp(T.dot(tDir, L), -1.0, 1.0).add(T.clamp(T.dot(tDir, viewDir), -1.0, 1.0));
+          const luma = T.clamp(alb.r.mul(0.2126).add(alb.g.mul(0.7152)).add(alb.b.mul(0.0722)), 0.0, 1.0);
+          const rel = T.positionWorld.sub(U.headW);
+          const towardLight = T.dot(rel, L).div(rel.length().max(1e-4));
+          const farSide = T.clamp(float(0.5).sub(towardLight.mul(0.5)), 0.0, 1.0);
+          const rootDepth = float(1.0).sub(T.smoothstep(float(0.0), float(0.40), vHairV));
+          const innerLayer = float(1.0).sub(T.smoothstep(float(0.15), float(0.95), vHairV));
+          const depth = T.clamp(farSide.mul(0.55).add(rootDepth.mul(0.30)).add(innerLayer.mul(0.15)), 0.0, 1.0);
+          const transmittance = T.exp(depth.mul(float(-1.35)));
+          const gR = sinSum.add(float(0.10));
+          const litSide = T.max(float(0.0), towardLight.mul(0.5).add(0.5));
+          const specR = T.exp(gR.mul(gR).div(float(-0.045))).mul(float(0.55).add(litSide.mul(0.45))).mul(float(0.26));
+          const gTT = sinSum.sub(float(0.05));
+          const backlit = T.pow(T.max(float(0.0), T.dot(viewDir, L).negate()), float(1.6));
+          const specTT = T.exp(gTT.mul(gTT).div(float(-0.12))).mul(backlit).mul(float(0.55));
+          const ttTint = T.sqrt(alb).mul(float(0.85)).add(vec3(0.05));
+          const gTRT = sinSum.sub(float(0.16));
+          const glint = T.pow(T.max(float(0.0), T.dot(nDir, H)), float(6.0)).mul(float(0.35)).add(0.65);
+          const specTRT = T.exp(gTRT.mul(gTRT).div(float(-0.07))).mul(glint).mul(float(0.30));
+          const trtTint = alb.mul(float(1.25)).add(vec3(0.05, 0.035, 0.025));
+          const jetL = T.smoothstep(float(0.002), float(0.030), luma);
+          const multiTint = alb.mul(alb).mul(float(0.9)).add(alb.mul(float(0.25))).add(vec3(0.012, 0.008, 0.006).mul(float(0.12).add(jetL.mul(float(0.88)))));
+          const multi = multiTint.mul(transmittance.mul(0.55).add(0.18)).mul(float(0.35).add(litSide.mul(0.65))).mul(float(0.42));
+          const rimGlow = T.pow(float(1.0).sub(T.max(float(0.0), T.dot(nDir, viewDir))), float(2.8)).mul(float(0.06));
+          const hiGain = float(1.0).sub(T.smoothstep(float(0.55), float(0.95), luma).mul(float(0.35)));
+          const jetK = float(0.38).add(jetL.mul(float(0.62)));
+          const direct = vec3(0.98, 0.97, 0.99).mul(specR).add(ttTint.mul(specTT)).add(trtTint.mul(specTRT.add(rimGlow))).mul(hiGain).mul(jetK).mul(transmittance.mul(0.6).add(0.4));
+          const outc = direct.add(multi);
+          return T.select(outc.x.equal(outc.x), T.clamp(outc, vec3(0.0), vec3(1.2)), vec3(0.0));
+        })();
+      }
       // swap the geometry to static ids: no dynamic position / normal buffers at all
       geo.setAttribute('hsId', new THREE.BufferAttribute(ids, 3));
       geo.setAttribute('hsGk', new THREE.BufferAttribute(gk, 2));

@@ -75,7 +75,7 @@ ok(/def\.defaultHands/.test(msSrc) && /hands:\s*initHands/.test(msSrc), 'dm-menu
 
 // 4. Issue #5: Resume Game fly-off animation restored
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-ok(/ui\/dm-hybrid-shadows\.js\?v=389/.test(html) && html.indexOf('ui/dm-hybrid-shadows.js') < html.indexOf('ui/dm-charlook.js'), 'index.html loads dm-hybrid-shadows.js?v=389 before dm-charlook.js');
+ok(/ui\/dm-hybrid-shadows\.js\?v=390/.test(html) && html.indexOf('ui/dm-hybrid-shadows.js') < html.indexOf('ui/dm-charlook.js'), 'index.html loads dm-hybrid-shadows.js?v=390 before dm-charlook.js');
 ok(/const _fromMenu=\(STATE\.screen==='menu'\|\|STATE\.screen==='loading'\);/.test(html), 'launchFlight triggers _introBegin from menu even when flightInited is true');
 ok(/cv\.style\.transition='';\s*cv\.style\.opacity='1';/.test(html), '_introBegin resets menu canvas opacity to 1');
 ok(/performance\.now\(\)-\(INTRO\.t0v\|\|0\)<650/.test(html) && /#jots-mode,#resume-btn,#start-btn/.test(html), '_introSkipTap protects launch tap with 650ms window & button exclusion');
@@ -93,7 +93,15 @@ function loadGlb(p) {
     const a = j.accessors[i], bv = j.bufferViews[a.bufferView];
     const comps = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[a.type];
     const off = bo + (bv.byteOffset || 0) + (a.byteOffset || 0);
-    if (a.componentType === 5126) return new Float32Array(b.buffer, b.byteOffset + off, a.count * comps);
+    if (a.componentType === 5126 && !bv.byteStride || (a.componentType === 5126 && bv.byteStride === comps * 4)) return new Float32Array(b.buffer, b.byteOffset + off, a.count * comps);
+    // (v390) quantized GLBs (KHR_mesh_quantization): decode 16-bit / 8-bit accessors, normalized or not, honouring byteStride
+    {
+      const CT = { 5120: [1, (o) => b.readInt8(o)], 5121: [1, (o) => b.readUInt8(o)], 5122: [2, (o) => b.readInt16LE(o)], 5123: [2, (o) => b.readUInt16LE(o)], 5125: [4, (o) => b.readUInt32LE(o)], 5126: [4, (o) => b.readFloatLE(o)] }[a.componentType];
+      const [sz, rd] = CT, stride = bv.byteStride || sz * comps, out = new Float32Array(a.count * comps);
+      const den = a.normalized ? { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 }[a.componentType] : 1;
+      for (let k = 0; k < a.count; k++) for (let c = 0; c < comps; c++) { let v = rd(off + k * stride + c * sz); if (den !== 1) v = Math.max(v / den, -1); out[k * comps + c] = v; }
+      return out;
+    }
     if (a.componentType === 5123) return new Uint16Array(b.buffer, b.byteOffset + off, a.count * comps);
     return new Uint8Array(b.buffer, b.byteOffset + off, a.count * comps);
   };

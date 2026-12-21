@@ -127,7 +127,7 @@
     }
     if (o.hair !== false) {
       try {
-        const mod = await import(W.DM_HAIR_MODULE || new URL('hair_strands.js?v=389', D.baseURI).href);
+        const mod = await import(W.DM_HAIR_MODULE || new URL('hair_strands.js?v=390', D.baseURI).href);
         let cfg; if (def.hair.configUrl) { const r = await fetch(def.hair.configUrl); if (r.ok) cfg = await r.json(); }
         const CHAR = { root: M.root, bones: M.bones, mixer: M.mixer };
         M.charLike = CHAR;
@@ -223,6 +223,7 @@
       const cam = new THREE.PerspectiveCamera(30, TW / TH, 0.05, 40), f = frame(M, TW / TH, 'bust');
       cam.position.set(0.18, f.camY, f.dist); cam.lookAt(f.target); cam.updateMatrixWorld(true);
       r.setPixelRatio(1); r.setSize(TW, TH, false); r._csW = 0;
+      try { if (W.DMSceneLight) W.DMSceneLight.apply(X.scene, r, W.THREE, { minIntervalMs: 0 }); } catch (e) {}
       for (let i = 0; i < 10 && !thumbAbort; i++) { M.mixer.update(1 / 60); r.render(X.scene, cam); await sleep(45); }
       if (thumbAbort) return false;
       M.mixer.update(1 / 60); r.render(X.scene, cam);
@@ -364,6 +365,7 @@
     const THREE = W.THREE, r = R.r, M = S.M, def = S.def, cam = new THREE.PerspectiveCamera(30, TW / TH, 0.05, 40), f = frame(M, TW / TH, 'bust');
     M.root.rotation.y = 0.18; M.root.updateMatrixWorld(true); cam.position.set(0.18, f.camY, f.dist); cam.lookAt(f.target); cam.updateMatrixWorld(true);
     const ob = S.X.scene.background; S.X.scene.background = new THREE.Color(0x120c1c);
+    try { if (W.DMSceneLight) W.DMSceneLight.apply(S.X.scene, r, THREE, { minIntervalMs: 0 }); } catch (e) {}
     r.setPixelRatio(1); r.setSize(TW, TH, false); r._csW = 0; r.render(S.X.scene, cam);
     const c = D.createElement('canvas'); c.width = TW; c.height = TH; const g = c.getContext('2d'); g.fillStyle = '#120c1c'; g.fillRect(0, 0, TW, TH); g.drawImage(r.domElement, 0, 0, TW, TH);
     S.X.scene.background = ob; let url = c.toDataURL('image/webp', 0.84); if (!/^data:image\/webp/.test(url)) url = c.toDataURL('image/jpeg', 0.84);
@@ -393,6 +395,7 @@
     const dt = S.last ? Math.min(0.1, (t - S.last) / 1000) : 0.016; S.last = t;
     if (R.r._csW !== $('cs-stage').clientWidth || R.r._csH !== $('cs-stage').clientHeight) layoutStudio();
     const THREE = W.THREE, M = S.M;
+    try { if (W.DMSceneLight && S.X && S.X.scene) W.DMSceneLight.apply(S.X.scene, R.r, THREE); } catch (e) {}
     // orbit the camera around Y (do not spin the character root: that would fling the hair)
     if (!S.dragging) { S.yaw += S.vyaw * dt; S.vyaw *= Math.pow(0.02, dt); if (Math.abs(S.vyaw) < 0.05) S.vyaw = 0; }
     M.root.rotation.y = 0;

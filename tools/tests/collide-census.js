@@ -64,6 +64,10 @@ ok(outside === 0, 'every collider is inside its own chunk box (' + outside + ' l
 // ── (2) spawner census ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // status: 'collider' (registered in DMCollide), 'own' (an engine-specific collision already covers it), 'exempt' (not a solid: effect / sky / space / menu), 'gap' (known, owner named)
 const CENSUS = [
+  { file: 'ui/dm-menuscene.js', pat: /InstancedMesh\(g, mat, WAKE_N\)/, id: 'menu board jet wake', status: 'exempt', why: 'menu-scene effect particles' },
+  { file: 'ui/dm-menuscene.js', pat: /ribs = new THREE\.InstancedMesh\(box, ribM, NR \* 3\)/, id: 'menu cargo bay ribs', status: 'exempt', why: 'menu-scene set dressing (bay has its own collider cache)' },
+  { file: 'ui/dm-menuscene.js', pat: /strips = new THREE\.InstancedMesh\(box, stripM, 4\)/, id: 'menu cargo bay light strips', status: 'exempt', why: 'menu-scene set dressing' },
+  { file: 'ui/dm-menuscene.js', pat: /chev = new THREE\.InstancedMesh\(box, chevM, NC \* 2\)/, id: 'menu cargo bay chevrons', status: 'exempt', why: 'menu-scene set dressing' },
   { file: 'index.html', pat: /InstancedMesh\(geo,_propKit\(\)\.rock/, id: 'scatter rocks / boulders', status: 'collider', proof: /col=\{kind:'ellipsoid',mat:'rock'/ },
   { file: 'index.html', pat: /InstancedMesh\(K\.tGeo/, id: 'scatter tree trunks', status: 'collider', proof: /col=\{kind:'cyl',mat:'wood'/ },
   { file: 'index.html', pat: /InstancedMesh\(K\.cGeo/, id: 'scatter tree crowns (soft)', status: 'collider', proof: /kind:'ellipsoid',mat:'foliage'/ },
