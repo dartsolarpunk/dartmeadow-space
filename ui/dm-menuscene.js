@@ -1082,7 +1082,7 @@
           d.walkDur = Math.max(2.0, Math.min(6.0, d.len / 1.25));
           d.stepDur = X.clips.step ? Math.max(0.7, Math.min(1.15, X.clips.step.duration * 0.85)) : 0.9;
           // timeline
-          d.dl = i === 0 ? 0 : (i === 1 ? 0.35 : 0.7);   // (v390) staggered trio departure d.TF = 3.4;
+          d.dl = i === 0 ? 0 : (i === 1 ? 0.35 : 0.7); d.TF = 3.4;   // (v390) staggered trio departure
           d.tR0 = 3.0 + d.dl * 0.6; d.tR1 = d.tR0 + 1.4; d.tW0 = d.tR1 - 0.15; d.tW1 = d.tW0 + d.walkDur; d.tS0 = d.tW1; d.tL = d.tS0 + d.stepDur;
           // fly-in from behind the camera, past her side of the rock, decelerating into the hover
           const cw = camera.position;

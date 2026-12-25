@@ -210,7 +210,27 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
   // (Anya groom: header ends at 1475, one pad byte, payload at 1476). Skip that padding; the old "12 + jl" read
   // the payload one byte early (garbage / NaN positions, and "start offset of Float32Array" RangeError).
   const rawStart = 12 + jl;
-  const dataStart = rawStart + ((4 - (((buf.byteOffset || 0) + rawStart) % 4)) % 4);
+  // Float32Array views must start on a 4-byte boundary. Some DHS1 files pad the JSON
+  // header with 0x00 bytes; Anya's groom does not — its payload begins immediately at
+  // rawStart (985), which is not 4-byte aligned. Skipping to the next boundary shifts
+  // every float and yields garbage positions. If the gap is real zero padding, skip it;
+  // otherwise copy the payload into an aligned buffer and read from the true start.
+  let dataStart = rawStart;
+  const absStart = (buf.byteOffset || 0) + rawStart;
+  if ((absStart % 4) !== 0) {
+    const pad = (4 - (absStart % 4)) % 4;
+    const bytes = new Uint8Array(buf);
+    let padded = rawStart + pad <= bytes.length;
+    for (let i = 0; i < pad && padded; i++) if (bytes[rawStart + i] !== 0) padded = false;
+    if (padded) dataStart = rawStart + pad;
+    else {
+      const src = new Uint8Array(buf, rawStart);
+      const aligned = new Uint8Array(src.byteLength);
+      aligned.set(src);
+      buf = aligned.buffer;
+      dataStart = 0;
+    }
+  }
   const CFG = hairConfig(meta, opts);
   const clusterOf = (g) => CFG.clusters[g] || {};
   let off = dataStart;
@@ -1088,6 +1108,8 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
       const vHairN = (!FZ && T.varying) ? T.varying(vec3(0, 1, 0), 'vHairN') : null;
       const vHairV = (!FZ && T.varying) ? T.varying(float(0.5), 'vHairV') : null;
       const vHairS = (!FZ && T.varying) ? T.varying(float(0.5), 'vHairS') : null;
+      // instanceIndex is a vertex-stage builtin. Pass it to fragment color/roughness through a varying.
+      const vHairI = (!FZ && T.varying) ? T.varying(float(0), 'vHairI') : null;
       gmat.positionNode = Fn(() => {
         const R = ribbon(aId.x, aId.y, aId.z, aGk.x, aGk.y);
         normalLocal.assign(R.nrm);
@@ -1097,6 +1119,7 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
           vHairV.assign(aId.y.div(float(Math.max(1, K - 1))));
           if (vHairS) vHairS.assign(T.fract ? T.fract(T.sin(aId.x.mul(float(12.9898))).mul(float(43758.5453))) : float(0.5));
         }
+        if (vHairI) vHairI.assign(T.instanceIndex ? float(T.instanceIndex) : float(0));
         if (childMul > 1 && T.instanceIndex) {
           const ci = float(T.instanceIndex);
           const h1 = T.fract(T.sin(aId.x.mul(12.9898).add(ci.mul(78.233))).mul(43758.5453));
@@ -1129,7 +1152,7 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
           const innerOcc = float(1.0).sub(T.smoothstep(float(0.2), float(1.0), vHairV));
           const selfSh = T.clamp(float(1.0).sub(farSideC.mul(0.28)).sub(rootOcc.mul(0.16)).sub(innerOcc.mul(0.06)), 0.56, 1.0);
           if (childMul > 1 && T.instanceIndex) {
-            const hc = T.fract(T.sin(aId.x.mul(7.13).add(float(T.instanceIndex).mul(53.71))).mul(31245.123));
+            const hc = T.fract(T.sin(aId.x.mul(7.13).add((vHairI ? vHairI : float(0)).mul(53.71))).mul(31245.123));
             return vc.mul(melanin).mul(rootAO).mul(tipLift).mul(selfSh).mul(float(0.93).add(hc.mul(0.14)));
           }
           return vc.mul(melanin).mul(rootAO).mul(tipLift).mul(selfSh);
@@ -1140,7 +1163,7 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
           gmat.alphaHash = true;
         }
         if (childMul > 1 && T.instanceIndex && T.materialRoughness) {
-          const hr = T.fract(T.sin(aId.x.mul(3.71).add(float(T.instanceIndex).mul(91.17))).mul(15731.743));
+          const hr = T.fract(T.sin(aId.x.mul(3.71).add((vHairI ? vHairI : float(0)).mul(91.17))).mul(15731.743));
           gmat.roughnessNode = T.clamp(T.materialRoughness.mul(float(0.92).add(hr.mul(0.16))), float(0.05), float(1.0));
         }
         // (v390) Permanent Marschner R / TT / TRT lobes + Zinke dual scattering + volumetric hair self-shadowing.

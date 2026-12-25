@@ -202,6 +202,7 @@
     const qd = (pa && pa.normalized && mesh.isSkinnedMesh) ? quantDecode(mesh, THREE) : null;
     const DM = qd ? new THREE.Matrix4().fromArray(qd) : null;
     const rootInv = new THREE.Matrix4().copy(rootObj.matrixWorld).invert();
+    const dmNM = DM ? new THREE.Matrix3().getNormalMatrix(new THREE.Matrix4().multiplyMatrices(rootInv, DM)) : null;
     const nraw = denormAttr(na);
     for (let i = 0; i < n; i++) {
       if (DM) { v.fromBufferAttribute(pa, i).applyMatrix4(DM).applyMatrix4(rootInv); }
@@ -209,7 +210,7 @@
       pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z;
       if (na) {
         if (nraw) v.set(nraw[i * 3], nraw[i * 3 + 1], nraw[i * 3 + 2]); else v.fromBufferAttribute(na, i);
-        if (DM) { const nm = new THREE.Matrix3().getNormalMatrix(new THREE.Matrix4().multiplyMatrices(rootInv, DM)); v.applyMatrix3(nm).normalize(); }
+        if (DM) { v.applyMatrix3(dmNM).normalize(); }
         else v.applyMatrix3(NM).normalize();
         nrm[i * 3] = v.x; nrm[i * 3 + 1] = v.y; nrm[i * 3 + 2] = v.z;
       }

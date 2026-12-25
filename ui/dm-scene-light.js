@@ -78,7 +78,7 @@
     ud._dmAllShadow = 1;
     const cur = sh.mapSize ? sh.mapSize.x : 0;
     let size = cur >= 1024 ? Math.min(cur, 2048) : 1024;
-    if (light.isPointLight) size = Math.min(size, 1024);
+    if (light.isPointLight) size = Math.min(size, 256);   // cube maps are 6 faces; keep secondary point shadows small on phones
     if (sh.mapSize && (sh.mapSize.x !== size)) { sh.mapSize.set(size, size); if (sh.map) { sh.map.dispose(); sh.map = null; } }
     if (!(sh.bias < 0)) sh.bias = -0.0003;
     if (!(sh.normalBias > 0)) sh.normalBias = 0.026;
