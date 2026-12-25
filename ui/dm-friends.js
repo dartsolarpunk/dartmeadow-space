@@ -268,7 +268,7 @@
     }
     const fr = Object.values(S.friends).sort((a, b) => (onlinePeer(b.name) ? 1 : 0) - (onlinePeer(a.name) ? 1 : 0) || a.name.localeCompare(b.name));
     h += '<div class="fr-h">FRIENDS · ' + fr.length + '</div>';
-    if (!fr.length) h += '<div class="fr-note">No friends yet. Tap a pilot’s name tag in space (or + below) to add them.</div>';
+    if (!fr.length) h += '<div class="fr-note">No friends yet. Tap an Articren’s name tag in space (or + below) to add them.</div>';
     fr.forEach((f) => {
       const k = keyOf(f.name), on = !!onlinePeer(f.name), un = S.unread[k] || 0, q = (S.outbox[k] || []).length;
       h += '<div class="fr-row fr-friend" data-open="' + esc(f.name) + '"><span class="fr-dot' + (on ? ' on' : '') + '" title="' + (on ? 'Online' : 'Away') + '"></span><span class="fr-name">' + esc(f.name) + '</span>' +
@@ -384,7 +384,7 @@
     $('fr-sh-lab').textContent = '✦ ' + entry.label;
     $('fr-sh-note').value = '';
     list.innerHTML = fr.length ? fr.map((f) => '<label class="fr-sh-row"><input type="checkbox" value="' + esc(f.name) + '"><span class="fr-dot' + (onlinePeer(f.name) ? ' on' : '') + '"></span><span>' + esc(f.name) + '</span></label>').join('')
-      : '<div class="fr-note">No friends yet. Go online, tap a pilot’s name tag and ADD FRIEND — then share markers with them here.</div>';
+      : '<div class="fr-note">No friends yet. Go online, tap an Articren’s name tag and ADD FRIEND — then share markers with them here.</div>';
     const go = $('fr-sh-go');
     const sel = () => [...list.querySelectorAll('input:checked')].map((i) => i.value);
     list.onchange = () => { const n = sel().length; go.disabled = !n; go.textContent = n ? '✦ SHARE WITH ' + n : '✦ SHARE'; };

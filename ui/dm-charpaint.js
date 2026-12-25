@@ -162,18 +162,65 @@
   /* ───────── decals, browser part ───────── */
   const _tm = (THREE) => ({ v: new THREE.Vector3(), nm: new THREE.Matrix3() });
   // root-space rest positions / normals of a mesh (geometry space -> root space through the node chain; independent of the current pose)
+  // (v390) KHR_mesh_quantization: normalized integer POSITION / TEXCOORD are not metres / 0..1 in .array.
+  // Bind-pose decode D = jointWorld_bind * inverseBind is constant across a mesh's joints, so bind position = D * p,
+  // independent of the current animated pose. D is cached on the geometry the first time the joints agree (bind pose).
+  function denormAttr(attr) {
+    if (!attr) return null;
+    const src = attr.array;
+    if (!attr.normalized || src instanceof Float32Array) return src;
+    const denom = src instanceof Int16Array ? 32767 : src instanceof Uint16Array ? 65535 : src instanceof Int8Array ? 127 : src instanceof Uint8Array ? 255 : 1;
+    const out = new Float32Array(src.length);
+    for (let i = 0; i < src.length; i++) out[i] = Math.max(src[i] / denom, -1);
+    return out;
+  }
+  function quantDecode(mesh, THREE) {
+    const geo = mesh.geometry; if (!geo) return null;
+    if (geo.userData && geo.userData._dmQuantD) return geo.userData._dmQuantD;
+    const sk = mesh.skeleton; if (!mesh.isSkinnedMesh || !sk || !sk.bones.length) return null;
+    const pa = geo.attributes.position; if (!pa || !pa.normalized) return null;
+    mesh.updateMatrixWorld(true);
+    let ref = null, consistent = true;
+    for (let k = 0; k < sk.bones.length; k++) {
+      const m = new THREE.Matrix4().multiplyMatrices(sk.bones[k].matrixWorld, sk.boneInverses[k]);
+      if (!ref) ref = m;
+      else for (let i = 0; i < 16; i++) if (Math.abs(m.elements[i] - ref.elements[i]) > 2e-3) { consistent = false; break; }
+      if (!consistent) break;
+    }
+    if (consistent && ref) { geo.userData._dmQuantD = Array.from(ref.elements); return geo.userData._dmQuantD; }
+    return null;
+  }
+  function rememberQuantBind(rootObj, THREE) {
+    if (!rootObj || !THREE) return;
+    rootObj.updateMatrixWorld(true);
+    rootObj.traverse((o) => { if (o.isSkinnedMesh) quantDecode(o, THREE); });
+  }
   function restOf(rootObj, mesh, geo, THREE, flip) {
     rootObj.updateMatrixWorld(true); mesh.updateMatrixWorld(true);
     const M = new THREE.Matrix4().copy(rootObj.matrixWorld).invert().multiply(mesh.matrixWorld), NM = new THREE.Matrix3().getNormalMatrix(M), v = new THREE.Vector3();
     const pa = geo.attributes.position, na = geo.attributes.normal, n = pa.count, pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(M); pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z;
-      if (na) { v.fromBufferAttribute(na, i).applyMatrix3(NM).normalize(); nrm[i * 3] = v.x; nrm[i * 3 + 1] = v.y; nrm[i * 3 + 2] = v.z; } }
+    const qd = (pa && pa.normalized && mesh.isSkinnedMesh) ? quantDecode(mesh, THREE) : null;
+    const DM = qd ? new THREE.Matrix4().fromArray(qd) : null;
+    const rootInv = new THREE.Matrix4().copy(rootObj.matrixWorld).invert();
+    const dmNM = DM ? new THREE.Matrix3().getNormalMatrix(new THREE.Matrix4().multiplyMatrices(rootInv, DM)) : null;
+    const nraw = denormAttr(na);
+    for (let i = 0; i < n; i++) {
+      if (DM) { v.fromBufferAttribute(pa, i).applyMatrix4(DM).applyMatrix4(rootInv); }
+      else { v.fromBufferAttribute(pa, i).applyMatrix4(M); }
+      pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z;
+      if (na) {
+        if (nraw) v.set(nraw[i * 3], nraw[i * 3 + 1], nraw[i * 3 + 2]); else v.fromBufferAttribute(na, i);
+        if (DM) { v.applyMatrix3(dmNM).normalize(); }
+        else v.applyMatrix3(NM).normalize();
+        nrm[i * 3] = v.x; nrm[i * 3 + 1] = v.y; nrm[i * 3 + 2] = v.z;
+      }
+    }
     if (!na) { const idx = geo.index ? geo.index.array : null, nT = idx ? idx.length / 3 : n / 3; for (let t = 0; t < nT; t++) {
       const a = idx ? idx[t * 3] : t * 3, b = idx ? idx[t * 3 + 1] : t * 3 + 1, c = idx ? idx[t * 3 + 2] : t * 3 + 2;
       const ux = pos[b * 3] - pos[a * 3], uy = pos[b * 3 + 1] - pos[a * 3 + 1], uz = pos[b * 3 + 2] - pos[a * 3 + 2], wx = pos[c * 3] - pos[a * 3], wy = pos[c * 3 + 1] - pos[a * 3 + 1], wz = pos[c * 3 + 2] - pos[a * 3 + 2];
       const fx = uy * wz - uz * wy, fy = uz * wx - ux * wz, fz = ux * wy - uy * wx, l = Math.hypot(fx, fy, fz) || 1; for (const q of [a, b, c]) { nrm[q * 3] += fx / l; nrm[q * 3 + 1] += fy / l; nrm[q * 3 + 2] += fz / l; } } }
     if (flip) for (let i = 0; i < n; i++) { pos[i * 3] = -pos[i * 3]; pos[i * 3 + 2] = -pos[i * 3 + 2]; nrm[i * 3] = -nrm[i * 3]; nrm[i * 3 + 2] = -nrm[i * 3 + 2]; }   // def.decalFlip: the displayed front is the rest pose's -z (animation turns her 180 deg)
-    return { pos, nrm, uv: geo.attributes.uv ? geo.attributes.uv.array : null, index: geo.index ? geo.index.array : null };
+    return { pos, nrm, uv: geo.attributes.uv ? denormAttr(geo.attributes.uv) : null, index: geo.index ? geo.index.array : null };
   }
   // a mesh without a UV layout: unweld it and give every triangle the planar UV of its view (front / back / left / right quadrant of one atlas)
   function planarize(rootObj, mesh, box, THREE, flip) {
@@ -257,7 +304,7 @@
     for (const gi of group) {
       if (!gi.hex) continue; const target = hexToRgb(gi.hex), texels = [];
       for (const mesh of gi.meshes) {
-        const geo = mesh.geometry, uv = geo.attributes.uv; if (!uv) continue; const arr = uv.array, idx = geo.index ? geo.index.array : null;
+        const geo = mesh.geometry, uv = geo.attributes.uv; if (!uv) continue; if (mesh.isSkinnedMesh) quantDecode(mesh, THREE); const arr = denormAttr(uv), idx = geo.index ? geo.index.array : null;
         raster(arr, idx, size, (t) => { texels.push(t); });
       }
       let n = 0; const seen = new Uint8Array(size * size), list = [], lums = [];
@@ -292,5 +339,5 @@
   }
 
   const core = { silhouetteTris, hasDefaultTexture, colourModeOf, FR, emptyBox, growBox, planeRange, planeUV, viewOf, maskAlpha, composite, s2l, l2s, hexToRgb, hexToLinear, lum709, raster, transfer, hairTints, ATLAS };
-  return { api: { apply, revert, dispose, applyHair, hairTints, core, ...core, _impl: { restOf, planarize, unitOf, itemBox, itemOutline } } };
+  return { api: { apply, revert, dispose, applyHair, hairTints, rememberQuantBind, core, ...core, _impl: { restOf, planarize, unitOf, itemBox, itemOutline } } };
 });

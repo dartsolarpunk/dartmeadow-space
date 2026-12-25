@@ -67,7 +67,7 @@ async function run(modPath, THREE, binBuf, opts, scalpName) {
     const eb = (b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength))(fs.readFileSync(path.join(ed, 'emma_hair_strands.bin'))), ec = JSON.parse(fs.readFileSync(path.join(ed, 'emma_hair_config.json')));
     const e1 = await run(path.join(ROOT, 'hair_strands.js'), THREE, eb, { config: ec }, 'Emma_Scalp'), nc = Object.assign({}, ec); delete nc.clumps; const e0 = await run(path.join(ROOT, 'hair_strands.js'), THREE, eb, { config: nc }, 'Emma_Scalp');
     ok(e1.finite && e1.stats.strands === 6000 && e1.stats.guides === 1500, 'Emma groom: ' + e1.stats.strands + ' strands, ' + e1.stats.guides + ' guides, finite');
-    ok(e1.H.mesh.name === 'EmmaHairStrands' && e1.H.params.widthRoot === 0.0056 && e1.H.params.widthTip === 0.0027, 'Emma mesh name + widths from the file / config');
+    ok(e1.H.mesh.name === 'EmmaHairStrands' && e1.H.params.widthRoot === 0.0016 && e1.H.params.widthTip === 0.0007, 'Emma mesh name + widths from the file / config (v390 thinner strands 0.0016 / 0.0007)');
     ok(e1.col !== e0.col, 'per-clump tint changes Emma colours');
     const e2 = await run(path.join(ROOT, 'hair_strands.js'), THREE, eb, {}, 'Emma_Scalp').catch(e => e); ok(e2 instanceof Error || e2.finite, 'Emma bin without config still loads or refuses cleanly');
   } catch (e) { fails++; console.log('FAIL emma hair', e && e.stack || e); }

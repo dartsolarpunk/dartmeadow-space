@@ -59,13 +59,23 @@ ok(L.pickEnvKind({ search: '?charenv=matcap' }) === 'matcap' && L.pickEnvKind({ 
 // the real GLBs: the census the seam fix is for (Ariel has split normals, Emma is welded)
 function census(f) {
   const b = fs.readFileSync(f), jl = b.readUInt32LE(12), j = JSON.parse(b.slice(20, 20 + jl).toString()), bo = 20 + jl + 8; let tot = 0, ch = 0;
-  const acc = (i) => { const a = j.accessors[i], bv = j.bufferViews[a.bufferView], c = a.type === 'VEC3' ? 3 : 2, off = bo + (bv.byteOffset || 0) + (a.byteOffset || 0), st = bv.byteStride || c * 4, o = new Float32Array(a.count * c); for (let k = 0; k < a.count; k++) for (let q = 0; q < c; q++) o[k * c + q] = b.readFloatLE(off + k * st + q * 4); return o; };
-  for (const m of j.meshes) for (const p of m.primitives) { if (!p.attributes.NORMAL) continue; const pos = acc(p.attributes.POSITION); tot += pos.length / 3; if (pos.length / 3 > 90000) continue; const r = L.smoothNormals(pos, acc(p.attributes.NORMAL), {}); ch += r.changed; }
+  const acc = (i) => { const a = j.accessors[i], bv = j.bufferViews[a.bufferView], c = ({ SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 })[a.type], off = bo + (bv.byteOffset || 0) + (a.byteOffset || 0);
+    const sz = { 5126: 4, 5123: 2, 5122: 2, 5121: 1, 5120: 1 }[a.componentType] || 4;
+    const rd = { 5126: (o) => b.readFloatLE(o), 5123: (o) => b.readUInt16LE(o), 5122: (o) => b.readInt16LE(o), 5121: (o) => b.readUInt8(o), 5120: (o) => b.readInt8(o) }[a.componentType] || ((o) => b.readFloatLE(o));
+    const den = a.normalized ? ({ 5122: 32767, 5123: 65535, 5121: 255, 5120: 127 }[a.componentType] || 1) : 1;
+    const st = bv.byteStride || c * sz, o = new Float32Array(a.count * c);
+    for (let k = 0; k < a.count; k++) for (let q = 0; q < c; q++) { let v = rd(off + k * st + q * sz); if (den !== 1) v = Math.max(v / den, -1); o[k * c + q] = v; }
+    return o; };
+  const BP = require('./lib/glb-bindpose.js');
+  for (const m of j.meshes) for (const p of m.primitives) { if (!p.attributes.NORMAL) continue;
+    const ni = j.nodes.findIndex(n => n.mesh != null && j.meshes[n.mesh] === m);
+    const pos = (ni >= 0 && BP.isQuantized(j, p)) ? BP.bindPositions(j, acc, ni) : acc(p.attributes.POSITION);
+    tot += pos.length / 3; if (pos.length / 3 > 90000) continue; const r = L.smoothNormals(pos, acc(p.attributes.NORMAL), {}); ch += r.changed; }
   return { tot, ch };
 }
 const root = path.join(__dirname, '..', '..'), A = census(path.join(root, 'characterassests/Meshy_AI_Autumn_biped_Character_output.glb'));
 ok(A.ch > 1000 && A.ch < A.tot * 0.5, 'Ariel: split normals found and fixed (' + A.ch + ' of ' + A.tot + ' vertices)');
-const em = path.join(root, 'characterassests/emma/Emma_Character.glb'); if (fs.existsSync(em)) { const E = census(em); ok(E.ch < E.tot * 0.01, 'Emma: already welded, nothing to do (' + E.ch + ' of ' + E.tot + ')'); }
+const em = path.join(root, 'characterassests/emma/Emma_Character.glb'); if (fs.existsSync(em)) { const E = census(em); ok(E.ch < E.tot * 0.06, 'Emma: split normals stay a small share, smoothed by charlook (' + E.ch + ' of ' + E.tot + ')'); }   // v390 rebuilt Emma v4 has some split normals, about 4 percent
 // wiring: one script tag with a numeric tag, loaded after charpaint, applied before the light pass
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 ok(/ui\/dm-charlook\.js\?v=\d+/.test(html), 'script tag with ?v=');

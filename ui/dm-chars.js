@@ -72,7 +72,7 @@
       clipMap: { walk: 'Walking', run: 'Running', jump: 'Regular_Jump', climbLoop: 'climbing_up_wall', step: 'Mount_Step', stepOff: 'Dismount_Step', swim: 'Swim_Forward',
         crouch: 'Crouch_Walk_Right_with_Torch_inplace', prone: 'Crawl_Backward_inplace', rope: 'Swing_on_Rope_to_Ground', cliff: 'Grab_Bar_and_Swing_Forward' },
       studio: { idle: 'Emma_Idle', extras: ['Acting_Wave_Happy', 'Acting_Surprised', 'Acting_Thinking'] },
-      hair: { url: 'characterassests/emma/emma_hair_strands.bin?v=389', configUrl: 'characterassests/emma/emma_hair_config.json?v=389',
+      hair: { url: 'characterassests/emma/emma_hair_strands.bin?v=390', configUrl: 'characterassests/emma/emma_hair_config.json?v=390',
         groups: [{ id: 'main', label: 'Hair', clusters: ['back', 'sideburns', 'top', 'underlayer'] }, { id: 'fringe', label: 'Fringe', clusters: ['bangs'] }] },
       // shirt (baked LEAD EDGE print, own 1024 map) and pants (flat 1024 map) each have their own baked atlas: the item's UV islands are recoloured inside a canvas copy of it (detail kept)
       items: {
@@ -90,6 +90,38 @@
       },
       accessories: { necklace: false, glassesLed: true, cloth: false },
       // (t1644u) skyboard stance overrides on top of index.html BOARD_STANCE (tuned on Ariel).  Measured off her bind pose: ankles 9.5 cm (Ariel 12.8),
+      // hip joint -> ankle 0.816 m (Ariel 0.795), so the feet sit ON the deck instead of 3 cm above it and the knees keep Ariel's soft bend; the spread is
+      // scaled by the leg ratio.  handsFrom 'idle' = her riding hands are her idle hands (studio.idle clip: the exact wrist + finger locals every free-hand
+      // clip already carries since v360), so idle -> walk -> run -> ride never re-poses her fingers; the thumb grip matches that relaxed curl.
+      stance: { hips: [0.0, 0.918, -0.04], ankleL: [0.072, 0.095, -0.38], ankleR: [-0.041, 0.095, 0.287], handsFrom: 'idle', wristRelax: 0, handGrip: 0.25 },
+      defaultHands: {"LeftHand":[-0.04134,0.72955,0.02795,0.6821],"LeftHandIndex1":[0.19106,0.02418,0.07311,0.97855],"LeftHandIndex2":[0.19686,0.02076,0.05057,0.97891],"LeftHandIndex3":[0.08576,-0.00973,-0.04136,0.99541],"LeftHandIndex4":[0.0,0.0,0.0,1.0],"LeftHandMiddle1":[0.26574,0.03079,0.07485,0.96064],"LeftHandMiddle2":[0.2639,0.0006,0.00268,0.96455],"LeftHandMiddle3":[0.08589,-0.0025,-0.01145,0.99624],"LeftHandMiddle4":[0.0,-0.0,-0.0,1.0],"LeftHandPinky1":[0.30901,-0.01524,-0.02899,0.9505],"LeftHandPinky2":[0.46174,-0.00237,-0.00082,0.88701],"LeftHandPinky3":[0.10713,-0.01511,-0.05037,0.99285],"LeftHandPinky4":[-0.0,0.0,-0.0,1.0],"LeftHandRing1":[0.30456,0.03123,0.06887,0.94949],"LeftHandRing2":[0.33292,-0.03081,-0.0506,0.94109],"LeftHandRing3":[0.11822,-0.00331,-0.01285,0.9929],"LeftHandRing4":[-0.0,-0.0,-0.0,1.0],"LeftHandThumb1":[0.18794,0.0433,0.13411,0.97202],"LeftHandThumb2":[0.15988,0.02505,0.04309,0.98588],"LeftHandThumb3":[0.08079,-0.01228,-0.02083,0.99644],"LeftHandThumb4":[0.0,0.0,0.0,1.0],"RightHand":[0.04134,0.72955,0.02795,-0.6821],"RightHandIndex1":[0.19106,-0.02418,-0.07311,0.97855],"RightHandIndex2":[0.19686,-0.02076,-0.05057,0.97891],"RightHandIndex3":[0.08576,0.00973,0.04136,0.99541],"RightHandIndex4":[0.0,-0.0,-0.0,1.0],"RightHandMiddle1":[0.26574,-0.03079,-0.07485,0.96064],"RightHandMiddle2":[0.2639,-0.0006,-0.00268,0.96455],"RightHandMiddle3":[0.08589,0.0025,0.01145,0.99624],"RightHandMiddle4":[0.0,0.0,0.0,1.0],"RightHandPinky1":[0.30901,0.01524,0.02899,0.9505],"RightHandPinky2":[0.46174,0.00237,0.00082,0.88701],"RightHandPinky3":[0.10713,0.01511,0.05037,0.99285],"RightHandPinky4":[-0.0,-0.0,0.0,1.0],"RightHandRing1":[0.30456,-0.03123,-0.06887,0.94949],"RightHandRing2":[0.33292,0.03081,0.0506,0.94109],"RightHandRing3":[0.11822,0.00331,0.01285,0.9929],"RightHandRing4":[-0.0,0.0,0.0,1.0],"RightHandThumb1":[0.18794,-0.0433,-0.13411,0.97202],"RightHandThumb2":[0.15988,-0.02505,-0.04309,0.98588],"RightHandThumb3":[0.08079,0.01228,0.02083,0.99644],"RightHandThumb4":[0.0,-0.0,-0.0,1.0]},
+    },
+    {
+      id: 'anya', name: 'Anya', tag: 'ARTICREN', decalFlip: true,   // her animations face her 180 deg from the rest pose: logos are projected in the DISPLAYED orientation
+      ready: true,
+      mesh: 'characterassests/anya/Anya_Character.glb',
+      anims: 'characterassests/emma/Emma_Merged_Animations.glb',
+      clipMap: { walk: 'Walking', run: 'Running', jump: 'Regular_Jump', climbLoop: 'climbing_up_wall', step: 'Mount_Step', stepOff: 'Dismount_Step', swim: 'Swim_Forward',
+        crouch: 'Crouch_Walk_Right_with_Torch_inplace', prone: 'Crawl_Backward_inplace', rope: 'Swing_on_Rope_to_Ground', cliff: 'Grab_Bar_and_Swing_Forward' },
+      studio: { idle: 'Emma_Idle', extras: ['Acting_Wave_Happy', 'Acting_Surprised', 'Acting_Thinking'] },
+      hair: { url: 'characterassests/anya/anya_hair_strands.bin?v=390', configUrl: 'characterassests/anya/anya_hair_config.json?v=390',
+        groups: [{ id: 'main', label: 'Hair', clusters: ['back', 'sideburns', 'top', 'underlayer'] }, { id: 'fringe', label: 'Fringe', clusters: ['bangs'] }] },
+      // shirt (baked LEAD EDGE print, own 1024 map) and pants (flat 1024 map) each have their own baked atlas: the item's UV islands are recoloured inside a canvas copy of it (detail kept)
+      items: {
+        // decals are projected into the same atlas (her UV islands are used as they are)
+        shirt: { label: 'Shirt', mesh: '^Anya_Top$', mode: 'baked', atlas: 'shirt', colourMode: 'solid', defaultColor: '#212020', decals: 'uv', spots: {
+          front: { base: 0.14, snaps: [{ id: 'chest', label: 'Chest', x: 0.5, y: 0.3 }, { id: 'chestL', label: 'Chest left', x: 0.7, y: 0.3 }, { id: 'chestR', label: 'Chest right', x: 0.3, y: 0.3 }, { id: 'belly', label: 'Belly', x: 0.5, y: 0.62 }] },
+          back: { base: 0.18, snaps: [{ id: 'upper', label: 'Upper back', x: 0.5, y: 0.3 }, { id: 'centre', label: 'Centre', x: 0.5, y: 0.55 }] },
+          left: { label: 'Left sleeve', base: 0.06, snaps: [{ id: 'sleeve', label: 'Sleeve', x: 0.4, y: 0.2 }] },
+          right: { label: 'Right sleeve', base: 0.06, snaps: [{ id: 'sleeve', label: 'Sleeve', x: 0.4, y: 0.2 }] } } },
+        pants: { label: 'Pants', mesh: '^Anya_Pants$', mode: 'baked', atlas: 'pants', colourMode: 'solid', defaultColor: '#212020', decals: 'uv', spots: {
+          front: { base: 0.1, snaps: [{ id: 'thighL', label: 'Left thigh', x: 0.72, y: 0.3 }, { id: 'thighR', label: 'Right thigh', x: 0.28, y: 0.3 }, { id: 'shinL', label: 'Left shin', x: 0.72, y: 0.65 }, { id: 'shinR', label: 'Right shin', x: 0.28, y: 0.65 }] },
+          back: { base: 0.12, snaps: [{ id: 'pocketL', label: 'Left pocket', x: 0.28, y: 0.14 }, { id: 'pocketR', label: 'Right pocket', x: 0.72, y: 0.14 }] },
+          left: { label: 'Left side', base: 0.09, snaps: [{ id: 'thigh', label: 'Thigh', x: 0.5, y: 0.3 }, { id: 'shin', label: 'Shin', x: 0.5, y: 0.65 }] },
+          right: { label: 'Right side', base: 0.09, snaps: [{ id: 'thigh', label: 'Thigh', x: 0.5, y: 0.3 }, { id: 'shin', label: 'Shin', x: 0.5, y: 0.65 }] } } },
+      },
+      accessories: { necklace: false, glassesLed: true, cloth: false },
+      // (v390) Anya shares Emma's 118-joint rig and Emma's merged animations. (t1644u) skyboard stance overrides on top of index.html BOARD_STANCE (tuned on Ariel).  Measured off her bind pose: ankles 9.5 cm (Ariel 12.8),
       // hip joint -> ankle 0.816 m (Ariel 0.795), so the feet sit ON the deck instead of 3 cm above it and the knees keep Ariel's soft bend; the spread is
       // scaled by the leg ratio.  handsFrom 'idle' = her riding hands are her idle hands (studio.idle clip: the exact wrist + finger locals every free-hand
       // clip already carries since v360), so idle -> walk -> run -> ride never re-poses her fingers; the thumb grip matches that relaxed curl.

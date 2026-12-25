@@ -1,0 +1,38 @@
+{
+  "name": "Anya",
+  "character": true,
+  "clusters": [
+    {
+      "name": "back"
+    },
+    {
+      "name": "bangs",
+      "stiffBoost": 1.6
+    },
+    {
+      "name": "sideburns",
+      "stiffBoost": 1.8
+    },
+    {
+      "name": "top"
+    },
+    {
+      "name": "underlayer",
+      "stiffBoost": 1.2
+    }
+  ],
+  "params": {
+    "widthRoot": 0.0016,
+    "widthTip": 0.0007,
+    "childMultiplier": 3,
+    "skinWarp": true,
+    "tipsCollide": true,
+    "headClose": true,
+    "selfCollision": true,
+    "selfRadius": 0.011,
+    "selfStiffness": 0.45
+  },
+  "collision": {
+    "fileColliders": false
+  }
+}
