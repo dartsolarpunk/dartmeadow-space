@@ -22592,6 +22592,7 @@ async function loadCharacterAssets(){
   });
   // the colours / logos the player chose on the character-select screen (ui/dm-charpaint.js). BEFORE the light pass below, so its node twins copy the painted maps. Default look = nothing touched.
   try{ if(window.DMCharPaint&&window.DMChars&&_cd&&!DMChars.isDefaultLook(_cd.look)) DMCharPaint.apply(CHAR.root,_cdef,_cd.look,THREE); }catch(e){ console.warn('[char] look',e); }
+  try{ if(window.DMCharPaint&&DMCharPaint.rememberQuantBind) DMCharPaint.rememberQuantBind(CHAR.root,THREE); }catch(e){}   // (v390) cache bind-pose decode of quantized GLBs while she is still in bind pose
   // her bound rest pose (the board stance is solved relative to it)
   CHAR.restPose={}; Object.keys(CHAR.bones).forEach(n=>{ const b=CHAR.bones[n]; CHAR.restPose[n]={p:b.position.clone(),q:b.quaternion.clone(),s:b.scale.clone()}; });
   try{ if(_cdef&&_cdef.defaultHands){ for(const _hk in _cdef.defaultHands){ const _hb=CHAR.bones[_hk], _hq=_cdef.defaultHands[_hk]; if(_hb&&Array.isArray(_hq)&&_hq.length>=4) _hb.quaternion.set(_hq[0],_hq[1],_hq[2],_hq[3]); } } }catch(e){}

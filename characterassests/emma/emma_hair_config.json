@@ -47,14 +47,15 @@
     }
   },
   "params": {
-    "widthRoot": 0.0056,
-    "widthTip": 0.0027,
+    "widthRoot": 0.0016,
+    "widthTip": 0.0007,
     "skinWarp": true,
     "tipsCollide": true,
     "headClose": true,
     "selfCollision": true,
     "selfRadius": 0.011,
-    "selfStiffness": 0.45
+    "selfStiffness": 0.45,
+    "childMultiplier": 3
   },
   "collision": {
     "fileColliders": false,

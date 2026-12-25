@@ -28,6 +28,9 @@ export const CHARS = {
   emma: { glb: 'characterassests/emma/Emma_Character.glb', anim: 'characterassests/emma/Emma_Merged_Animations.glb', bin: 'characterassests/emma/emma_hair_strands.bin', cfg: 'characterassests/emma/emma_hair_config.json', idle: 'Emma_Idle',
     sets: { body: ['Emma_Body'], shirt: ['Emma_Shirt', 'Emma_Belt', 'Emma_Pants'], glasses: ['Emma_Glasses_Frame', 'Emma_Glasses_Bridge', 'Emma_Lenses'], scalp: ['Emma_Scalp'] }, glassZ: 0.055,
     glasses: { lens: ['Emma_Lenses'], frame: ['Emma_Glasses_Frame', 'Emma_Glasses_Bridge'], frontZ: 0.063, faceZ: 0.06 }, ear: { c: [0.073, 0.072, -0.012], h: [0.012, 0.03, 0.026] } },
+  anya: { glb: 'characterassests/anya/Anya_Character.glb', anim: 'characterassests/emma/Emma_Merged_Animations.glb', bin: 'characterassests/anya/anya_hair_strands.bin', cfg: 'characterassests/anya/anya_hair_config.json', idle: 'Emma_Idle',
+    sets: { body: ['Anya_Body'], shirt: ['Anya_Top', 'Anya_Belt', 'Anya_Pants'], glasses: ['Anya_Glasses_Frame', 'Anya_Glasses_Bridge', 'Anya_Lenses'], scalp: ['Anya_Scalp'] }, glassZ: 0.055,
+    glasses: { lens: ['Anya_Lenses'], frame: ['Anya_Glasses_Frame', 'Anya_Glasses_Bridge'], frontZ: 0.063, faceZ: 0.06 }, ear: { c: [0.073, 0.072, -0.012], h: [0.012, 0.03, 0.026] } },
 };
 export async function setup(name, hairMod, opts = {}) {
   const C = CHARS[name], g = await loadGLB(D + C.glb), ga = await loadGLB(D + C.anim);

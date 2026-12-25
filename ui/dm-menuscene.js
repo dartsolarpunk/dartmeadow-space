@@ -345,6 +345,7 @@
       // (t1644u) DUO: Ariel AND Emma sit on the rock together and both fly out on the launch (?intro=solo or ?menuduo=0 = the single-pilot scene / intro)
       const DUO_WANT = qs('intro', '') !== 'solo' && qs('menuduo', '1') !== '0' && !!(window.DMChars && DMChars.get && DMChars.get('emma') && DMChars.get('emma').ready);
       let B = null;   // the second pilot (built below when she loaded)
+      let C3 = null;   // (v390) the third Articren, Anya (built below when she loaded)
       let duoWide = DUO_WANT;   // frame the rock for two from the first frame (Emma mounts when her GLB lands); false again if she never does
 
       /* renderer */
@@ -370,7 +371,7 @@
       let camBase = new THREE.Vector3();
       function frame() {                             // keep boulder + her in frame whatever the aspect
         const asp = camera.aspect, tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-        const needH = 2.45, needW = (B || duoWide) ? 4.3 : 3.5;   // (t1644u) two pilots on the rock: a little wider
+        const needH = 2.45, needW = C3 ? 5.6 : ((B || duoWide) ? 4.3 : 3.5);   // (t1644u) two pilots on the rock: a little wider
         const dist = Math.max(needH / (2 * tanH), needW / (2 * tanH * asp));
         camBase.set(0.55, 1.15, dist); camera.position.copy(camBase); camera.lookAt(TARGET);
       }
@@ -682,7 +683,7 @@
 
       /* (t1644u) the second pilot (Emma) on the right half of the rock: her own GLB / rig / groom, the same seated poser mirrored (her right leg up on the
          rock, she glances toward the camera from her side).  Her hands use her idle clip's wrist + finger locals once her clips are in (see loadClips). */
-      function buildCompanion(g, def) {
+      function buildCompanion(g, def, seatOpt) {   // (v390) seatOpt { x, z, yaw } seats the third Articren (Anya); omitted = Emma's right-half seat
         const h = new THREE.Object3D(); scene.add(h);
         const r = g.scene; h.add(r);
         const bn = {}; r.traverse(o => { if (o.isBone) bn[o.name] = o; if (o.isSkinnedMesh || o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
@@ -691,10 +692,10 @@
         const Cb = { root: r, bones: bn, rest: rs, mixer: new THREE.AnimationMixer(r) };
         const Pb = makePoser(THREE, Cb); if (!Pb.ready()) throw new Error('rig bones missing');
         Pb.fingers([22, 32, 17], { Index: 5, Middle: 0, Ring: -3, Pinky: -8 });
-        h.rotation.y = Math.PI * 0.14;
-        const seatX = 0.5, hr = new THREE.Vector3(0, 0.79, -0.02);   // her hips sit 1 cm lower than Ariel's
-        const placeB = () => { h.updateMatrixWorld(true); const wp = h.localToWorld(hr.clone()); h.position.x += seatX - wp.x; h.position.z += 0 - wp.z;
-          h.position.y += (surfY(seatX, 0, [boulder]) + 0.115) - wp.y; h.updateMatrixWorld(true); };
+        h.rotation.y = seatOpt && seatOpt.yaw != null ? seatOpt.yaw : Math.PI * 0.14;
+        const seatX = seatOpt && seatOpt.x != null ? seatOpt.x : 0.5, seatZ = seatOpt && seatOpt.z != null ? seatOpt.z : 0, hr = new THREE.Vector3(0, 0.79, -0.02);   // her hips sit 1 cm lower than Ariel's
+        const placeB = () => { h.updateMatrixWorld(true); const wp = h.localToWorld(hr.clone()); h.position.x += seatX - wp.x; h.position.z += seatZ - wp.z;
+          h.position.y += (surfY(seatX, seatZ, [boulder]) + 0.115) - wp.y; h.updateMatrixWorld(true); };
         placeB(); placeB();
         const toR = (wx, wz, lift) => { const y = Math.max(surfY(wx, wz, [boulder]), surfY(wx, wz, [ground])) + lift; return h.worldToLocal(new THREE.Vector3(wx, y, wz)); };
         const fw = (f, sd) => { const w = h.localToWorld(new THREE.Vector3(sd, 0, f)); return [w.x, w.z]; };
@@ -705,7 +706,7 @@
         (async () => { try {
           const [mod, buf, cfg] = await Promise.all([import('../hair_strands.js'), fetch(def.hair.url).then(rr => { if (!rr.ok) throw new Error('hair ' + rr.status); return rr.arrayBuffer(); }),
             def.hair.configUrl ? fetch(def.hair.configUrl).then(rr => rr.ok ? rr.json() : null).catch(() => null) : Promise.resolve(null)]);
-          if (MS.disposed || B !== X) return;
+          if (MS.disposed || (B !== X && C3 !== X)) return;   // (v390) Anya's groom attaches too
           X.hair = mod.buildHair({ root: r, bones: bn, mixer: Cb.mixer }, THREE, buf, { config: cfg || undefined, character: true, getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15, selfCollision: true } });
           try { if (window.DMMenuWorld && DMMenuWorld.protectHair) DMMenuWorld.protectHair(r); } catch (e) {}
           bindSeatCols(X, X.hair); info('second pilot hair attached');
@@ -741,8 +742,11 @@
       // (v390) trio: Anya joins Ariel and Emma on the desert rock (centre, a little behind), once Emma is seated.
       const pCdef = DUO_WANT && window.DMChars && DMChars.get ? DMChars.get('anya') : null;
       if (pCdef && pCdef.ready && pCdef.mesh) {
-        Promise.race([gltfP(pCdef.mesh), new Promise((_, rej) => setTimeout(() => rej(new Error('anya timeout')), 20000))]).catch((e) => { info('third Articren not loaded:', e && e.message); return null; }).then((gC) => {
-          if (MS.disposed || !gC || !B || IN.on || window.__JOTS_INTRO) return;
+        Promise.race([gltfP(pCdef.mesh), new Promise((_, rej) => setTimeout(() => rej(new Error('anya timeout')), 120000))]).catch((e) => { info('third Articren not loaded:', e && e.message); return null; }).then(async (gC) => {
+          if (MS.disposed || !gC || IN.on || window.__JOTS_INTRO) return;
+          // (v390) Anya's 37 MB GLB can land before Emma's: wait for Emma to be seated (up to 60 s) instead of dropping Anya
+          for (let k = 0; !B && k < 120 && !MS.disposed && !IN.on; k++) await new Promise(r => setTimeout(r, 500));
+          if (MS.disposed || !B || IN.on || window.__JOTS_INTRO) { info('third Articren skipped: Emma not seated'); return; }
           try {
             C3 = buildCompanion(gC, pCdef, { x: 0.0, z: -0.42, yaw: 0 });
             SEAT_X = -0.72; seatA(true);

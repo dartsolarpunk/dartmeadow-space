@@ -113,10 +113,14 @@ let ymin = 1e9, ymax = -1e9;
 const meshMap = {};
 for (const m of emma.j.meshes) {
   const pr = m.primitives[0];
-  const pos = emma.acc(pr.attributes.POSITION);
+  // (v390) quantized GLBs: use bind-pose skinned positions (metres) instead of raw normalized accessor values
+  const ni = emma.j.nodes.findIndex(n => n.mesh != null && emma.j.meshes[n.mesh] === m);
+  const pos = (ni >= 0 && require('./lib/glb-bindpose.js').isQuantized(emma.j, pr)) ? require('./lib/glb-bindpose.js').bindPositions(emma.j, emma.acc, ni) : emma.acc(pr.attributes.POSITION);
   const w0 = emma.acc(pr.attributes.WEIGHTS_0);
   for (let i = 1; i < pos.length; i += 3) { if (pos[i] < ymin) ymin = pos[i]; if (pos[i] > ymax) ymax = pos[i]; }
   meshMap[m.name] = { pos, w0, mat: emma.j.materials[pr.material] };
+  // (v390) CE-41 renamed the body mesh data to 'Emma_Body.001'; the node is still 'Emma_Body', so index by node name too
+  if (ni >= 0 && emma.j.nodes[ni].name && !meshMap[emma.j.nodes[ni].name]) meshMap[emma.j.nodes[ni].name] = meshMap[m.name];
 }
 const emmaH = ymax - ymin;
 ok(Math.abs(emmaH - 1.7204) < 0.003, 'Emma_Character.glb height matches Ariel 1:1 (' + emmaH.toFixed(4) + ' m vs 1.7204 m)');

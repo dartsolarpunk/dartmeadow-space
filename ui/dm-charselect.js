@@ -113,6 +113,7 @@
     const THREE = W.THREE, M = { def, root: null, bones: {}, mixer: null, actions: {}, hair: null, dead: false, extras: [], disposables: [] };
     const gltf = await gltfLoad(def.mesh, o.onProgress);
     M.root = gltf.scene; M.root.traverse((n) => { if (n.isBone || n.type === 'Bone') M.bones[n.name] = n; if (n.isSkinnedMesh) { n.frustumCulled = false; } });
+    try { if (W.DMCharPaint && W.DMCharPaint.rememberQuantBind) W.DMCharPaint.rememberQuantBind(M.root, THREE); } catch (e) {}   // (v390) cache bind-pose decode of quantized GLBs before idle animation
     if (def.materialFix === 'meshy') meshyMaterialFix(M.root);   // the game's own fixes for her Meshy materials (see index.html loadCharacterAssets)
     M.root.updateMatrixWorld(true);
     M.mixer = new THREE.AnimationMixer(M.root);
