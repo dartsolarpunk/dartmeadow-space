@@ -502,12 +502,33 @@
         return { group: grp, tick, dispose, reset, mesh };
       };
 
+      /* (v391) reveal the desert rock as soon as terrain, boulder, sky haze and lights exist.
+         The character GLBs are large (Ariel + Emma + Anya + hair is ~100 MB) and must not hold the splash. */
+      let previewOn = true, previewRaf = 0, previewFrames = 0;
+      const markReady = () => {
+        if (MS.ready || MS.disposed) return;
+        MS.ready = true; cv.classList.add('ms-in');
+        document.dispatchEvent(new CustomEvent('menuscene-ready'));
+        try { const mv = document.querySelector('.menu-version'); if (mv && !/scene b/.test(mv.textContent)) mv.textContent += ' · scene b7'; } catch (e) {}
+        info('ready (' + (renderer.backend && renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2') + ', pr ' + pr.toFixed(2) + ')');
+      };
+      const previewLoop = () => {
+        if (!previewOn || MS.disposed) return;
+        previewRaf = requestAnimationFrame(previewLoop);
+        try {
+          fit();
+          renderer.render(scene, camera);
+          if (++previewFrames >= 2) markReady();
+        } catch (e) { info('preview frame', e && e.message); }
+      };
+      try { fit(); } catch (e) {}
+      previewLoop();
+
       /* Ariel */
       const holder = new THREE.Object3D(); scene.add(holder);
       const gltfP = (url) => new Promise((res, rej) => new THREE.GLTFLoader().load(url, res, undefined, rej));
-      // (t1644u) the second pilot downloads alongside Ariel; if she is not in within 14 s (slow link) the scene starts with Ariel alone (solo intro)
+      // (v391) companions load one at a time AFTER Ariel is seated, and never gate the desert-rock reveal.
       const pBdef = DUO_WANT ? DMChars.get('emma') : null;
-      const pB = pBdef ? Promise.race([gltfP(pBdef.mesh), new Promise((_, rej) => setTimeout(() => rej(new Error('companion timeout')), 14000))]).catch((e) => { info('second pilot not loaded:', e && e.message); return null; }) : Promise.resolve(null);
       const gltf = await gltfP(CHAR_URL);
       if (MS.disposed) return;
       const root = gltf.scene; holder.add(root);
@@ -574,7 +595,7 @@
       /* hair: build via buildHair directly so nothing leaks into window.DART_HAIR */
       let hair = null;
       (async () => { try {
-        const [mod, buf] = await Promise.all([import('../hair_strands.js'), fetch(HAIR_URL).then(r => { if (!r.ok) throw new Error('hair ' + r.status); return r.arrayBuffer(); })]);
+        const [mod, buf] = await Promise.all([import('../hair_strands.js?v=391'), fetch(HAIR_URL).then(r => { if (!r.ok) throw new Error('hair ' + r.status); return r.arrayBuffer(); })]);
         if (MS.disposed) return;
         hair = mod.buildHair({ root, bones, mixer: C.mixer }, THREE, buf, { getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15, selfCollision: true } });
         try { if (window.DMMenuWorld && DMMenuWorld.protectHair) DMMenuWorld.protectHair(root); } catch (e) {}
@@ -704,7 +725,7 @@
         const initHands = def && def.defaultHands ? (() => { const m = {}; for (const k in def.defaultHands) { const q = def.defaultHands[k]; if (Array.isArray(q) && q.length >= 4) m[k] = new THREE.Quaternion(q[0], q[1], q[2], q[3]); } return m; })() : null;
         const X = { id: def.id, def, holder: h, root: r, bones: bn, rest: rs, C: Cb, P: Pb, hipsRoot: hr, ankleUp: up, ankleDown: dn, mir: -1, handDown: false, hands: initHands, hair: null };
         (async () => { try {
-          const [mod, buf, cfg] = await Promise.all([import('../hair_strands.js'), fetch(def.hair.url).then(rr => { if (!rr.ok) throw new Error('hair ' + rr.status); return rr.arrayBuffer(); }),
+          const [mod, buf, cfg] = await Promise.all([import('../hair_strands.js?v=391'), fetch(def.hair.url).then(rr => { if (!rr.ok) throw new Error('hair ' + rr.status); return rr.arrayBuffer(); }),
             def.hair.configUrl ? fetch(def.hair.configUrl).then(rr => rr.ok ? rr.json() : null).catch(() => null) : Promise.resolve(null)]);
           if (MS.disposed || (B !== X && C3 !== X)) return;   // (v390) Anya's groom attaches too
           X.hair = mod.buildHair({ root: r, bones: bn, mixer: Cb.mixer }, THREE, buf, { config: cfg || undefined, character: true, getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15, selfCollision: true } });
@@ -730,33 +751,36 @@
         }).catch((e) => { info('clips for', X.id, 'failed:', e && e.message); });
         return X._clipP;
       };
-      // mount Emma whenever her GLB lands (never in the middle of a launch: then she is simply left out and the single-pilot intro plays)
-      pB.then((gB) => {
-        if (MS.disposed) return;
-        if (gB && !IN.on && !window.__JOTS_INTRO) {
-          try { B = buildCompanion(gB, pBdef); poseSeated(B, 7.3); B.root.updateMatrixWorld(true); info('second pilot on the rock:', pBdef.name); } catch (e) { info('second pilot failed:', e && e.message); B = null; }
-        }
-        if (!B) { if (duoSeat && !IN.on) { duoWide = false; seatA(false); pose(t); root.updateMatrixWorld(true); fit(); } return; }
-        setTimeout(() => { if (!MS.disposed) { loadClips(A); loadClips(B); } }, 2500);
-      });
-      // (v390) trio: Anya joins Ariel and Emma on the desert rock (centre, a little behind), once Emma is seated.
+      // (v391) seat Emma, then Anya, sequentially. No short companion timeout, and Anya is not skipped just because Emma failed or was slow.
       const pCdef = DUO_WANT && window.DMChars && DMChars.get ? DMChars.get('anya') : null;
-      if (pCdef && pCdef.ready && pCdef.mesh) {
-        Promise.race([gltfP(pCdef.mesh), new Promise((_, rej) => setTimeout(() => rej(new Error('anya timeout')), 120000))]).catch((e) => { info('third Articren not loaded:', e && e.message); return null; }).then(async (gC) => {
+      const mountCompanions = async () => {
+        if (pBdef && pBdef.mesh) {
+          let gB = null;
+          try { gB = await gltfP(pBdef.mesh); } catch (e) { info('second pilot not loaded:', e && e.message); }
+          if (MS.disposed) return;
+          if (gB && !IN.on && !window.__JOTS_INTRO) {
+            try { B = buildCompanion(gB, pBdef); poseSeated(B, 7.3); B.root.updateMatrixWorld(true); info('second pilot on the rock:', pBdef.name); } catch (e) { info('second pilot failed:', e && e.message); B = null; }
+          }
+          if (!B) { if (duoSeat && !IN.on) { duoWide = false; seatA(false); pose(t); root.updateMatrixWorld(true); fit(); } }
+          else setTimeout(() => { if (!MS.disposed) { loadClips(A); loadClips(B); } }, 2500);
+        }
+        if (pCdef && pCdef.ready && pCdef.mesh) {
+          let gC = null;
+          try { gC = await gltfP(pCdef.mesh); } catch (e) { info('third Articren not loaded:', e && e.message); }
           if (MS.disposed || !gC || IN.on || window.__JOTS_INTRO) return;
-          // (v390) Anya's 37 MB GLB can land before Emma's: wait for Emma to be seated (up to 60 s) instead of dropping Anya
-          for (let k = 0; !B && k < 120 && !MS.disposed && !IN.on; k++) await new Promise(r => setTimeout(r, 500));
-          if (MS.disposed || !B || IN.on || window.__JOTS_INTRO) { info('third Articren skipped: Emma not seated'); return; }
           try {
             C3 = buildCompanion(gC, pCdef, { x: 0.0, z: -0.42, yaw: 0 });
-            SEAT_X = -0.72; seatA(true);
-            B.seatShift = -0.16; B.holder.position.x += 0.16;
-            poseSeated(C3, 3.1); C3.root.updateMatrixWorld(true); pose(t); poseSeated(B, t + 7.3);
+            if (B) {
+              SEAT_X = -0.72; seatA(true);
+              B.seatShift = -0.16; B.holder.position.x += 0.16;
+              poseSeated(B, t + 7.3);
+            }
+            poseSeated(C3, 3.1); C3.root.updateMatrixWorld(true); pose(t);
             info('third Articren on the rock:', pCdef.name);
             setTimeout(() => { if (!MS.disposed) loadClips(C3); }, 2500);
           } catch (e) { info('third Articren failed:', e && e.message); C3 = null; }
-        });
-      }
+        }
+      };
       // a first look at the hip pose so shoulders sit sensibly even before the first frame
       /* camera + render loop */
       const clock = new THREE.Clock(); let t = 0, last = performance.now(), ema = 16, adj = 0, menuT = -1, framesSeen = 0;
@@ -1472,7 +1496,9 @@ IN.D.copy(IN.Dl); b.localToWorld(IN.D); IN.D.y += 0.03;
         if (draw !== false) { if (DU && DU.inBay && DU.bay) renderer.render(DU.bay.scene, DU.bay.cam); else renderer.render(scene, camera); }
         if (++framesSeen === 3 && !MS.ready) { MS.ready = true; cv.classList.add('ms-in'); document.dispatchEvent(new CustomEvent('menuscene-ready')); try { const mv = document.querySelector('.menu-version'); if (mv && !/scene b/.test(mv.textContent)) mv.textContent += ' · scene b7'; } catch (e) {} info('ready (' + (renderer.backend && renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2') + ', pr ' + pr.toFixed(2) + ')'); }
       };
+      previewOn = false; if (previewRaf) cancelAnimationFrame(previewRaf);
       raf = requestAnimationFrame(loop);
+      mountCompanions().catch((e) => info('companions', e && e.message));
       MS._debugGrab = function () {
         try { if (DU && DU.inBay && DU.bay) renderer.render(DU.bay.scene, DU.bay.cam); else renderer.render(scene, camera); } catch (e) {}
         return cv.toDataURL("image/png");
