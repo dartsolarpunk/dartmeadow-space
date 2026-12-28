@@ -52,10 +52,12 @@
     "skinWarp": true,
     "tipsCollide": true,
     "headClose": true,
-    "selfCollision": true,
-    "selfRadius": 0.011,
-    "selfStiffness": 0.45,
-    "childMultiplier": 3
+    "selfCollision": false,
+    "childMultiplier": 3,
+    "collisionTier": 2,
+    "hairRadius": 0.009,
+    "capsuleEveryIteration": true,
+    "contactSpacing": 0.011
   },
   "collision": {
     "fileColliders": false,
@@ -579,62 +581,6 @@
     },
     "boxes": [
       {
-        "name": "lensL",
-        "c": [
-          0.0375,
-          0.088,
-          0.0715
-        ],
-        "h": [
-          0.0285,
-          0.018,
-          0.0115
-        ],
-        "margin": 0.001
-      },
-      {
-        "name": "lensR",
-        "c": [
-          -0.0375,
-          0.088,
-          0.0715
-        ],
-        "h": [
-          0.0285,
-          0.018,
-          0.0115
-        ],
-        "margin": 0.001
-      },
-      {
-        "name": "frameBar",
-        "c": [
-          0,
-          0.1043,
-          0.0725
-        ],
-        "h": [
-          0.0705,
-          0.0123,
-          0.0095
-        ],
-        "margin": 0.001
-      },
-      {
-        "name": "bridge",
-        "c": [
-          0,
-          0.0935,
-          0.0772
-        ],
-        "h": [
-          0.0099,
-          0.0037,
-          0.0035
-        ],
-        "margin": 0.001
-      },
-      {
         "name": "earL",
         "c": [
           0.073,
@@ -659,20 +605,6 @@
           0.012,
           0.03,
           0.026
-        ],
-        "margin": 0.001
-      },
-      {
-        "name": "led",
-        "c": [
-          0,
-          0.1174,
-          0.0775
-        ],
-        "h": [
-          0.016,
-          0.006,
-          0.006
         ],
         "margin": 0.001
       }

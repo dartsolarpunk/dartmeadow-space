@@ -183,7 +183,7 @@ if(location.search.indexOf('debug')!==-1){
   // PWA manifest: /manifest.webmanifest (linked in <head>; dark launch screen on Android)
 })();</script>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Rajdhani:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
-<script>/* (v353) build tag: bump together with CACHE_NAME in sw.js (tools/tests/build-tag.js).  Persisted quality records (ui/dm-budget.js, dm-governor.js) are dropped when it changes. */window.DM_BUILD='v391';try{console.log('[DM build] '+window.DM_BUILD);}catch(e){}</script>
+<script>/* (v353) build tag: bump together with CACHE_NAME in sw.js (tools/tests/build-tag.js).  Persisted quality records (ui/dm-budget.js, dm-governor.js) are dropped when it changes. */window.DM_BUILD='v392';try{console.log('[DM build] '+window.DM_BUILD);}catch(e){}</script>
 <script src="ui/dm-time.js?v=97"></script>
 <script src="ui/dm-earth.js?v=292"></script>
 <script src="ui/dm-earth-paint.js?v=290"></script>
@@ -1093,22 +1093,22 @@ body[data-dm-screen]:not([data-dm-screen="flight"]) #dm-flash,body[data-dm-scree
 <script src="ui/dm-necklace-sim.js?v=357" defer></script>
 <script src="ui/dm-charm.js?v=365" defer></script>
 <script src="ui/dm-flash.js?v=387" defer></script>
-<script src="ui/dm-menuscene.js?v=391" defer></script>
+<script src="ui/dm-menuscene.js?v=392" defer></script>
 <script src="ui/dm-menuworld.js?v=390" defer></script>   <!-- 3D world behind the character select + studio (hangar bay / observation deck, planet, stars); ?menuscene=off|low -->
-<script src="ui/dm-chars.js?v=390" defer></script>   <!-- character registry + profile (selection / colours / logos); pure data -->
-<script src="ui/dm-charpaint.js?v=390" defer></script>   <!-- applies the player's colours / logos to a loaded character (studio + game) -->
+<script src="ui/dm-chars.js?v=392" defer></script>   <!-- character registry + profile (selection / colours / logos); pure data -->
+<script src="ui/dm-charpaint.js?v=392" defer></script>   <!-- applies the player's colours / logos to a loaded character (studio + game) -->
 <script src="ui/dm-hybrid-shadows.js?v=390" defer></script>
 <script src="ui/dm-scene-light.js?v=390" defer></script>
 <script src="ui/dm-skin-sss.js?v=390" defer></script>   <!-- real-time WebGPU/TSL subsurface scattering (SSS) & youthful skin micro-detail; ?sss=off|natural|emma|ariel|studio|bunny -->
 <script src="ui/dm-charlook.js?v=390" defer></script>   <!-- the character look: smooth normals, soft sky / rim / matcap light + skin wrap on every pilot, game + studio; ?charlook=off|low|high  ?charenv=analytic|matcap|both -->
 <script src="ui/dm-decalflow.js?v=366" defer></script>   <!-- staged logo flow (pending / apply / reset / delete) + placement pad geometry; pure logic -->
-<script src="ui/dm-charselect.js?v=391" defer></script>   <!-- character select cards + one-canvas studio -->
+<script src="ui/dm-charselect.js?v=392" defer></script>   <!-- character select cards + one-canvas studio -->
 <script src="ui/dm-starbubble.js?v=373" defer></script>
 <script src="ui/dm-hazard.js?v=372" defer></script>   <!-- hazard registry + exposure clock + protection LED / crown glow (the protective orb is gone) -->
 <script src="ui/dm-hazardhud.js?v=357" defer></script>   <!-- the hazard band / type / safe-time HUD (only while a hazard is sensed) -->
 <script src="ui/dm-birdtemple.js?v=122" defer></script>
 <script src="ui/dm-bt-engineering.js?v=5" defer></script>
-<script src="ui/dm-bt-madison.js?v=391" defer></script>
+<script src="ui/dm-bt-madison.js?v=392" defer></script>
 <script src="ui/dm-bt-nova.js?v=1" defer></script>
 <script src="ui/dm-bt-terminal.js?v=3" defer></script>
 <script src="ui/dm-charshadow.js?v=325" defer></script>   <!-- lamp shadows: analytic soft capsule / ellipsoid shadow of her + the board from every nearby lamp (no depth texture); ?charshadow=0 -->
@@ -4006,7 +4006,7 @@ function sizeMenuBgCanvas(cv,stars,arms){
   return {w,h,changed:true};
 }
 let _menuBgScreenEl=null;
-function _menuBgHidden(){ if(document.hidden) return true; const el=_menuBgScreenEl||(_menuBgScreenEl=document.getElementById('screen-menu')); return !!el&&!el.classList.contains('active'); }
+function _menuBgHidden(){ if(document.hidden) return true; if(window.DM_MENUSCENE && window.DM_MENUSCENE.ready) return true; const el=_menuBgScreenEl||(_menuBgScreenEl=document.getElementById('screen-menu')); return !!el&&!el.classList.contains('active'); }
 let _menuSpiralPlate=null,_menuSpiralRenderer=null,_menuSpiralScene=null,_menuSpiralCam=null,_menuSpiralLast=0;
 function _initMenuBg2D(cv){
   sizeMenuBgCanvas(cv);
@@ -4367,14 +4367,16 @@ async function initStartBtnTurntable(){
     // a few tries (falling back to the text label, same as a failed
     // GLB load already does), and the loop skips its work entirely
     // whenever the menu screen isn't visible.
-    let sgFailCount=0;
+    let sgFailCount=0, sgSkip=0;
     (function frame(){
       if(_myGen!==sgGen) return;   // (memory lane) disposed: the loop ends with it
       sgAnimId=requestAnimationFrame(frame);
-      // Don't render the menu turntable while the player is elsewhere.
+      // Don't render the menu turntable while the player is elsewhere or while the 3D splash is still initializing.
       const menuEl=$('screen-menu');
-      if(menuEl && !menuEl.classList.contains('active')) return;
-      t+=0.012;
+      if(document.hidden || (menuEl && !menuEl.classList.contains('active'))) return;
+      if(window.DM_MENUSCENE && !window.DM_MENUSCENE.ready && !window.DM_MENUSCENE.failed) return;
+      if((++sgSkip & 1) !== 0) return;   // 30fps cap so the small button turntable never contends with the main 3D scene on mobile GPUs
+      t+=0.024;
       if(sgModel) sgModel.rotation.y=t;
       try{
         sgRenderer.render(sgScene,sgCamera);
@@ -22591,9 +22593,9 @@ async function loadCharacterAssets(){
     if(o.isBone || o.type==='Bone' || (_fbxBoneMap().includes(o.name) && o.isObject3D)) CHAR.bones[o.name]=o;
     if(o.isSkinnedMesh){ o.castShadow=true; o.receiveShadow=true; CHAR.skinnedMesh=o; }
   });
+  try{ if(window.DMCharPaint&&DMCharPaint.promoteWebGPU) DMCharPaint.promoteWebGPU(CHAR.root,THREE); else if(window.DMCharPaint&&DMCharPaint.rememberQuantBind) DMCharPaint.rememberQuantBind(CHAR.root,THREE); }catch(e){}   // (v392) cache bind-pose decode + promote quantized GLBs for WebGPU
   // the colours / logos the player chose on the character-select screen (ui/dm-charpaint.js). BEFORE the light pass below, so its node twins copy the painted maps. Default look = nothing touched.
   try{ if(window.DMCharPaint&&window.DMChars&&_cd&&!DMChars.isDefaultLook(_cd.look)) DMCharPaint.apply(CHAR.root,_cdef,_cd.look,THREE); }catch(e){ console.warn('[char] look',e); }
-  try{ if(window.DMCharPaint&&DMCharPaint.rememberQuantBind) DMCharPaint.rememberQuantBind(CHAR.root,THREE); }catch(e){}   // (v390) cache bind-pose decode of quantized GLBs while she is still in bind pose
   // her bound rest pose (the board stance is solved relative to it)
   CHAR.restPose={}; Object.keys(CHAR.bones).forEach(n=>{ const b=CHAR.bones[n]; CHAR.restPose[n]={p:b.position.clone(),q:b.quaternion.clone(),s:b.scale.clone()}; });
   try{ if(_cdef&&_cdef.defaultHands){ for(const _hk in _cdef.defaultHands){ const _hb=CHAR.bones[_hk], _hq=_cdef.defaultHands[_hk]; if(_hb&&Array.isArray(_hq)&&_hq.length>=4) _hb.quaternion.set(_hq[0],_hq[1],_hq[2],_hq[3]); } } }catch(e){}
@@ -22797,7 +22799,7 @@ async function loadCharacterAssets(){
   // Strand count by graphics preset — ONLY on Auto (an explicit Low/Medium/High/Ultra pick keeps all
   // 5,665 strands). Guides (the physics) always simulate; this only thins the drawn children.
   const _hairUrl=(_cdef&&_cdef.hair&&_cdef.hair.url)||(CHAR_ASSET_BASE+'ariel_hair_strands.bin'), _hairCfgUrl=_cdef&&_cdef.hair?_cdef.hair.configUrl:null;
-  window.DM_HAIR_MODULE=window.DM_HAIR_MODULE||new URL('./hair_strands.js?v=391',document.baseURI).href;   // one URL for the game and the studio (ui/dm-charselect.js): a single module instance
+  window.DM_HAIR_MODULE=window.DM_HAIR_MODULE||new URL('./hair_strands.js?v=392',document.baseURI).href;   // one URL for the game and the studio (ui/dm-charselect.js): a single module instance
   function _hairStrandFraction(){ try{ const G=window.GFX; if(!G||G.preset!=='auto') return 1; const r=(typeof resolvePreset==='function')?resolvePreset():'medium'; return r==='low'?0.5:(r==='medium'||r==='balanced')?0.75:1; }catch(e){ return 1; } }
   // Real-time strand hair (hair_strands.js + characterassests/ariel_hair_strands.bin). Fails soft: if the
   // module/data is missing or the loaded character is a different file, she simply has no strand hair.

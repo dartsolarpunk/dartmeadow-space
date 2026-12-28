@@ -113,7 +113,7 @@
     const THREE = W.THREE, M = { def, root: null, bones: {}, mixer: null, actions: {}, hair: null, dead: false, extras: [], disposables: [] };
     const gltf = await gltfLoad(def.mesh, o.onProgress);
     M.root = gltf.scene; M.root.traverse((n) => { if (n.isBone || n.type === 'Bone') M.bones[n.name] = n; if (n.isSkinnedMesh) { n.frustumCulled = false; } });
-    try { if (W.DMCharPaint && W.DMCharPaint.rememberQuantBind) W.DMCharPaint.rememberQuantBind(M.root, THREE); } catch (e) {}   // (v390) cache bind-pose decode of quantized GLBs before idle animation
+    try { if (W.DMCharPaint && W.DMCharPaint.promoteWebGPU) W.DMCharPaint.promoteWebGPU(M.root, THREE); else if (W.DMCharPaint && W.DMCharPaint.rememberQuantBind) W.DMCharPaint.rememberQuantBind(M.root, THREE); } catch (e) {}   // (v392) cache bind-pose decode + promote quantized GLBs for WebGPU
     if (def.materialFix === 'meshy') meshyMaterialFix(M.root);   // the game's own fixes for her Meshy materials (see index.html loadCharacterAssets)
     M.root.updateMatrixWorld(true);
     M.mixer = new THREE.AnimationMixer(M.root);
@@ -128,7 +128,7 @@
     }
     if (o.hair !== false) {
       try {
-        const mod = await import(W.DM_HAIR_MODULE || new URL('hair_strands.js?v=391', D.baseURI).href);
+        const mod = await import(W.DM_HAIR_MODULE || new URL('hair_strands.js?v=392', D.baseURI).href);
         let cfg; if (def.hair.configUrl) { const r = await fetch(def.hair.configUrl); if (r.ok) cfg = await r.json(); }
         const CHAR = { root: M.root, bones: M.bones, mixer: M.mixer };
         M.charLike = CHAR;
@@ -218,7 +218,7 @@
     const THREE = W.THREE; let M = null, X = null, leased = false;
     try {
       const r = await acquire(null); leased = true;
-      X = buildSet(true); M = await buildCharacter(def, { anims: false, hair: true, strandFraction: 0.5 });
+      X = buildSet(true); M = await buildCharacter(def, { anims: false, hair: true, strandFraction: 0.5, onProgress: (p) => { setCardProgress(def.id, p); } });
       if (thumbAbort) return false;
       X.scene.add(M.root); M.root.position.y = -new THREE.Box3().setFromObject(M.root).min.y; M.root.updateMatrixWorld(true);
       const cam = new THREE.PerspectiveCamera(30, TW / TH, 0.05, 40), f = frame(M, TW / TH, 'bust');
@@ -240,7 +240,7 @@
       for (const def of W.DMChars.list()) {
         if (thumbAbort || ST() !== 'character' || CS.studioOpen) break;
         const have = thumbs[def.id]; if (have && have.sig === thumbSig(def)) continue;
-        setCardLoading(def.id, true); await captureThumb(def); setCardLoading(def.id, false); paintCard(def.id);
+        setCardLoading(def.id, true); const ok = await captureThumb(def); setCardLoading(def.id, false, !ok && !thumbAbort); paintCard(def.id);
         await sleep(60);
       }
     } finally { setThumbBusy(false); }
@@ -270,7 +270,8 @@
     const chosen = W.DMChars.selectedId() === id; el.classList.toggle('chosen', chosen && def.ready); cardFace(el).classList.toggle('chosen', chosen && def.ready);
     const bd = el.querySelector('.cs-badge'); if (!def.ready) { bd.hidden = false; bd.textContent = 'SOON'; bd.className = 'cs-badge soon'; } else if (chosen) { bd.hidden = false; bd.textContent = '✓ CHOSEN'; bd.className = 'cs-badge'; } else bd.hidden = true;
   }
-  function setCardLoading(id, on) { const el = D.querySelector('#cs-wheel .cs-card-slot[data-id="' + id + '"] .cs-spin'); if (el && !thumbFor(W.DMChars.get(id))) el.textContent = on ? 'RENDERING…' : 'LOADING…'; }
+  function setCardProgress(id, p) { const el = D.querySelector('#cs-wheel .cs-card-slot[data-id="' + id + '"] .cs-spin'); if (el && !thumbFor(W.DMChars.get(id))) el.textContent = p >= 0.99 ? 'RENDERING…' : ('LOADING ' + Math.round(p * 100) + '%'); }
+  function setCardLoading(id, on, failed) { const el = D.querySelector('#cs-wheel .cs-card-slot[data-id="' + id + '"] .cs-spin'); if (el && !thumbFor(W.DMChars.get(id))) el.textContent = on ? 'RENDERING…' : (failed ? 'TAP TO OPEN' : 'LOADING…'); }
   function layoutWheel() {   // scroll-driven transform: the centred card is full size, the others turn away and shrink.  Runs on scroll only.  Applied to the inner .cs-card so the slot can keep the enter/leave hinge.
     const wheel = $('cs-wheel'); if (!wheel) return; const mid = wheel.scrollLeft + wheel.clientWidth / 2; let best = 0, bd = 1e9; const cs = cards();
     cs.forEach((c, i) => {

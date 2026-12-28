@@ -7,8 +7,8 @@ let n = 0, fails = 0;
 const ok = (c, m) => { n++; if (!c) { fails++; console.log('FAIL', m); } };
 const html = rd('index.html'), hair = rd('hair_strands.js'), menu = rd('ui/dm-menuscene.js'), chars = rd('ui/dm-chars.js');
 
-ok(/DM_BUILD='v391'/.test(html), 'DM_BUILD is v391');
-ok(/dartmeadow-engine-v391/.test(rd('sw.js')), 'sw.js CACHE_NAME is v391');
+ok(/DM_BUILD='v392'/.test(html), 'DM_BUILD is v392');
+ok(/dartmeadow-engine-v392/.test(rd('sw.js')), 'sw.js CACHE_NAME is v392');
 
 // duplicate character mount
 ok(/CHAR\.root\.userData\._dmCharRoot\s*=\s*true/.test(html), 'CHAR.root tagged with _dmCharRoot');
@@ -18,7 +18,7 @@ ok(/function buildFlightBoard\(\)\{[\s\S]{0,700}disposeObject3D\(boardFlight\)/.
 
 // Anya
 ok(/id: 'anya', name: 'Anya'/.test(chars) && /characterassests\/anya\/Anya_Character\.glb/.test(chars), 'Anya registered as an Articren');
-ok(/characterassests\/anya\/anya_hair_strands\.bin\?v=390/.test(chars), 'Anya hair groom registered');
+ok(/characterassests\/anya\/anya_hair_strands\.bin\?v=39\d+/.test(chars), 'Anya hair groom registered');
 for (const f of ['index.html', 'ui/dm-charselect.js', 'ui/dm-chars.js', 'ui/dm-friends.js']) {
   const src = rd(f).replace(/<!--[\s\S]*?-->/g, '');
   const vis = (src.match(/>[^<>]{0,200}\b[Pp]ilots?\b[^<>]{0,200}</g) || []).concat(src.match(/['"`][^'"`\n<>]{0,160}\bPilot\b[^'"`\n<>]{0,160}['"`]/g) || []);

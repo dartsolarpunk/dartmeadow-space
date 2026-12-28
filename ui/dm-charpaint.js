@@ -195,11 +195,83 @@
     rootObj.updateMatrixWorld(true);
     rootObj.traverse((o) => { if (o.isSkinnedMesh) quantDecode(o, THREE); });
   }
+  // (v392) WebGPU (Android Mali-G615 Chrome + iOS Safari) rejects KHR_mesh_quantization's
+  // 3-component normalized Int16 attributes (snorm16x3 does not exist in GPUVertexFormat) and
+  // 6-byte interleaved strides. Cache _dmQuantD first, then fast-promote quantized / interleaved
+  // attributes to tightly packed WebGPU-native BufferAttributes using direct typed-array loops.
+  function promoteWebGPU(rootObj, THREE) {
+    if (!rootObj || !THREE) return;
+    rememberQuantBind(rootObj, THREE);
+    const seen = new Set();
+    rootObj.traverse((o) => {
+      const geo = o && o.geometry;
+      if (!geo || !geo.attributes || seen.has(geo) || (geo.userData && geo.userData._dmWebGPUPromoted)) return;
+      seen.add(geo);
+      for (const name of Object.keys(geo.attributes)) {
+        const attr = geo.attributes[name];
+        if (!attr) continue;
+        const interleaved = !!attr.isInterleavedBufferAttribute;
+        const src = interleaved ? (attr.data && attr.data.array) : attr.array;
+        if (!src) continue;
+        const isF32 = src instanceof Float32Array;
+        const isSkinIdx = !attr.normalized && (name === 'skinIndex' || name === 'joints');
+        const isU8x4Norm = !!attr.normalized && attr.itemSize === 4 && (src instanceof Uint8Array) && (name === 'color' || name === 'color_1');
+        // Already a tightly packed WebGPU-safe attribute?
+        if (!interleaved && (isF32 || (isSkinIdx && (src instanceof Uint16Array || src instanceof Uint8Array)) || isU8x4Norm)) continue;
+        const itemSize = attr.itemSize | 0;
+        const count = attr.count | 0;
+        const stride = interleaved ? (attr.data.stride | 0) : itemSize;
+        const baseOff = interleaved ? (attr.offset | 0) : 0;
+        const total = count * itemSize;
+        if (isSkinIdx) {
+          const out = new Uint16Array(total);
+          for (let i = 0, s = baseOff, d = 0; i < count; i++, s += stride) {
+            for (let k = 0; k < itemSize; k++) out[d++] = src[s + k];
+          }
+          geo.setAttribute(name, new THREE.BufferAttribute(out, itemSize, false));
+        } else if (isU8x4Norm) {
+          const out = new Uint8Array(total);
+          for (let i = 0, s = baseOff, d = 0; i < count; i++, s += stride) {
+            out[d++] = src[s]; out[d++] = src[s + 1]; out[d++] = src[s + 2]; out[d++] = src[s + 3];
+          }
+          geo.setAttribute(name, new THREE.BufferAttribute(out, 4, true));
+        } else {
+          const out = new Float32Array(total);
+          if (attr.normalized && !isF32) {
+            const signed = (src instanceof Int16Array) || (src instanceof Int8Array);
+            const inv = src instanceof Int16Array ? (1 / 32767)
+              : src instanceof Uint16Array ? (1 / 65535)
+              : src instanceof Int8Array ? (1 / 127)
+              : src instanceof Uint8Array ? (1 / 255) : 1;
+            if (signed) {
+              for (let i = 0, s = baseOff, d = 0; i < count; i++, s += stride) {
+                for (let k = 0; k < itemSize; k++) {
+                  const v = src[s + k] * inv;
+                  out[d++] = v < -1 ? -1 : v;
+                }
+              }
+            } else {
+              for (let i = 0, s = baseOff, d = 0; i < count; i++, s += stride) {
+                for (let k = 0; k < itemSize; k++) out[d++] = src[s + k] * inv;
+              }
+            }
+          } else {
+            for (let i = 0, s = baseOff, d = 0; i < count; i++, s += stride) {
+              for (let k = 0; k < itemSize; k++) out[d++] = src[s + k];
+            }
+          }
+          geo.setAttribute(name, new THREE.Float32BufferAttribute(out, itemSize));
+        }
+      }
+      geo.userData = geo.userData || {};
+      geo.userData._dmWebGPUPromoted = true;
+    });
+  }
   function restOf(rootObj, mesh, geo, THREE, flip) {
     rootObj.updateMatrixWorld(true); mesh.updateMatrixWorld(true);
     const M = new THREE.Matrix4().copy(rootObj.matrixWorld).invert().multiply(mesh.matrixWorld), NM = new THREE.Matrix3().getNormalMatrix(M), v = new THREE.Vector3();
     const pa = geo.attributes.position, na = geo.attributes.normal, n = pa.count, pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3);
-    const qd = (pa && pa.normalized && mesh.isSkinnedMesh) ? quantDecode(mesh, THREE) : null;
+    const qd = (pa && (pa.normalized || (geo.userData && geo.userData._dmQuantD)) && mesh.isSkinnedMesh) ? quantDecode(mesh, THREE) : null;
     const DM = qd ? new THREE.Matrix4().fromArray(qd) : null;
     const rootInv = new THREE.Matrix4().copy(rootObj.matrixWorld).invert();
     const dmNM = DM ? new THREE.Matrix3().getNormalMatrix(new THREE.Matrix4().multiplyMatrices(rootInv, DM)) : null;
@@ -339,5 +411,5 @@
   }
 
   const core = { silhouetteTris, hasDefaultTexture, colourModeOf, FR, emptyBox, growBox, planeRange, planeUV, viewOf, maskAlpha, composite, s2l, l2s, hexToRgb, hexToLinear, lum709, raster, transfer, hairTints, ATLAS };
-  return { api: { apply, revert, dispose, applyHair, hairTints, rememberQuantBind, core, ...core, _impl: { restOf, planarize, unitOf, itemBox, itemOutline } } };
+  return { api: { apply, revert, dispose, applyHair, hairTints, rememberQuantBind, promoteWebGPU, core, ...core, _impl: { restOf, planarize, unitOf, itemBox, itemOutline } } };
 });
