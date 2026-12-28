@@ -731,7 +731,7 @@
           const [mod, buf, cfg] = await Promise.all([import('../hair_strands.js?v=392'), fetch(def.hair.url).then(rr => { if (!rr.ok) throw new Error('hair ' + rr.status); return rr.arrayBuffer(); }),
             def.hair.configUrl ? fetch(def.hair.configUrl).then(rr => rr.ok ? rr.json() : null).catch(() => null) : Promise.resolve(null)]);
           if (MS.disposed || (B !== X && C3 !== X)) return;   // (v390) Anya's groom attaches too
-          X.hair = mod.buildHair({ root: r, bones: bn, mixer: Cb.mixer }, THREE, buf, { config: cfg || undefined, character: true, getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15, selfCollision: true } });
+          X.hair = mod.buildHair({ root: r, bones: bn, mixer: Cb.mixer }, THREE, buf, { config: cfg || undefined, character: true, getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15 } });
           try { if (window.DMMenuWorld && DMMenuWorld.protectHair) DMMenuWorld.protectHair(r); } catch (e) {}
           bindSeatCols(X, X.hair); info('second pilot hair attached');
         } catch (e) { info('second pilot hair not attached:', e && e.message); } })();
