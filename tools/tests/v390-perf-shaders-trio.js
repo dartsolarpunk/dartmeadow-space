@@ -7,8 +7,8 @@ let n = 0, fails = 0;
 const ok = (c, m) => { n++; if (!c) { fails++; console.log('FAIL', m); } };
 const html = rd('index.html'), hair = rd('hair_strands.js'), menu = rd('ui/dm-menuscene.js'), chars = rd('ui/dm-chars.js');
 
-ok(/DM_BUILD='v391'/.test(html), 'DM_BUILD is v391');
-ok(/dartmeadow-engine-v391/.test(rd('sw.js')), 'sw.js CACHE_NAME is v391');
+ok(/DM_BUILD='v392'/.test(html), 'DM_BUILD is v392');
+ok(/dartmeadow-engine-v392/.test(rd('sw.js')), 'sw.js CACHE_NAME is v392');
 
 // duplicate character mount
 ok(/CHAR\.root\.userData\._dmCharRoot\s*=\s*true/.test(html), 'CHAR.root tagged with _dmCharRoot');

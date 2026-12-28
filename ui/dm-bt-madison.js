@@ -83,7 +83,7 @@
     // hair: the game's strand solver on Madison's own groom
     if (cfg.hair) {
       try {
-        const mod = await import('../hair_strands.js?v=391');
+        const mod = await import('../hair_strands.js?v=392');
         const buf = await (await fetch(URL_HAIR)).arrayBuffer();
         const bones = {}; doll.traverse(o => { if (o.isBone) bones[o.name] = o; });
         const CH = { root: doll, bones, mixer };

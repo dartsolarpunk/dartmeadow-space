@@ -356,7 +356,7 @@
       renderer.setClearColor(0x000000, 0);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;
-      renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
       let pr = sc.pr;
       const fit = () => {
         const w = Math.max(2, cv.clientWidth || window.innerWidth), h = Math.max(2, cv.clientHeight || window.innerHeight);
@@ -515,6 +515,7 @@
       const previewLoop = () => {
         if (!previewOn || MS.disposed) return;
         previewRaf = requestAnimationFrame(previewLoop);
+        if (MS.paused) return;
         try {
           fit();
           renderer.render(scene, camera);
@@ -532,6 +533,7 @@
       const gltf = await gltfP(CHAR_URL);
       if (MS.disposed) return;
       const root = gltf.scene; holder.add(root);
+      try { if (window.DMCharPaint && window.DMCharPaint.promoteWebGPU) window.DMCharPaint.promoteWebGPU(root, THREE); } catch (e) { info('promote A', e && e.message); }
       const bones = {}; root.traverse(o => { if (o.isBone) bones[o.name] = o; if (o.isSkinnedMesh || o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
         (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (!m) return; if (m.metalness > 0.5) m.metalness = 0.08; if (m.roughness > 0.9) m.roughness = 0.6; if (m.emissiveIntensity === undefined) m.emissiveIntensity = 1; m.needsUpdate = true; }); } });
       try { if (window.DMCharLook) window.DMCharLook.apply(root, { THREE, env: 'menu' }); } catch (e) { info('charlook A', e && e.message); }
@@ -595,7 +597,7 @@
       /* hair: build via buildHair directly so nothing leaks into window.DART_HAIR */
       let hair = null;
       (async () => { try {
-        const [mod, buf] = await Promise.all([import('../hair_strands.js?v=391'), fetch(HAIR_URL).then(r => { if (!r.ok) throw new Error('hair ' + r.status); return r.arrayBuffer(); })]);
+        const [mod, buf] = await Promise.all([import('../hair_strands.js?v=392'), fetch(HAIR_URL).then(r => { if (!r.ok) throw new Error('hair ' + r.status); return r.arrayBuffer(); })]);
         if (MS.disposed) return;
         hair = mod.buildHair({ root, bones, mixer: C.mixer }, THREE, buf, { getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15, selfCollision: true } });
         try { if (window.DMMenuWorld && DMMenuWorld.protectHair) DMMenuWorld.protectHair(root); } catch (e) {}
@@ -707,6 +709,7 @@
       function buildCompanion(g, def, seatOpt) {   // (v390) seatOpt { x, z, yaw } seats the third Articren (Anya); omitted = Emma's right-half seat
         const h = new THREE.Object3D(); scene.add(h);
         const r = g.scene; h.add(r);
+        try { if (window.DMCharPaint && window.DMCharPaint.promoteWebGPU) window.DMCharPaint.promoteWebGPU(r, THREE); } catch (e) { info('promote B', e && e.message); }
         const bn = {}; r.traverse(o => { if (o.isBone) bn[o.name] = o; if (o.isSkinnedMesh || o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
         try { if (window.DMCharLook) window.DMCharLook.apply(r, { THREE, env: 'menu' }); } catch (e) { info('charlook B', e && e.message); }
         const rs = {}; Object.keys(bn).forEach(n => { const b = bn[n]; rs[n] = { p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone() }; });
@@ -725,7 +728,7 @@
         const initHands = def && def.defaultHands ? (() => { const m = {}; for (const k in def.defaultHands) { const q = def.defaultHands[k]; if (Array.isArray(q) && q.length >= 4) m[k] = new THREE.Quaternion(q[0], q[1], q[2], q[3]); } return m; })() : null;
         const X = { id: def.id, def, holder: h, root: r, bones: bn, rest: rs, C: Cb, P: Pb, hipsRoot: hr, ankleUp: up, ankleDown: dn, mir: -1, handDown: false, hands: initHands, hair: null };
         (async () => { try {
-          const [mod, buf, cfg] = await Promise.all([import('../hair_strands.js?v=391'), fetch(def.hair.url).then(rr => { if (!rr.ok) throw new Error('hair ' + rr.status); return rr.arrayBuffer(); }),
+          const [mod, buf, cfg] = await Promise.all([import('../hair_strands.js?v=392'), fetch(def.hair.url).then(rr => { if (!rr.ok) throw new Error('hair ' + rr.status); return rr.arrayBuffer(); }),
             def.hair.configUrl ? fetch(def.hair.configUrl).then(rr => rr.ok ? rr.json() : null).catch(() => null) : Promise.resolve(null)]);
           if (MS.disposed || (B !== X && C3 !== X)) return;   // (v390) Anya's groom attaches too
           X.hair = mod.buildHair({ root: r, bones: bn, mixer: Cb.mixer }, THREE, buf, { config: cfg || undefined, character: true, getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15, selfCollision: true } });
@@ -753,7 +756,9 @@
       };
       // (v391) seat Emma, then Anya, sequentially. No short companion timeout, and Anya is not skipped just because Emma failed or was slow.
       const pCdef = DUO_WANT && window.DMChars && DMChars.get ? DMChars.get('anya') : null;
+      const waitUnpaused = async () => { while (MS.paused && !MS.disposed && !IN.on && !window.__JOTS_INTRO) await sleep(250); };
       const mountCompanions = async () => {
+        await waitUnpaused(); if (MS.disposed || IN.on || window.__JOTS_INTRO) return;
         if (pBdef && pBdef.mesh) {
           let gB = null;
           try { gB = await gltfP(pBdef.mesh); } catch (e) { info('second pilot not loaded:', e && e.message); }
@@ -764,6 +769,7 @@
           if (!B) { if (duoSeat && !IN.on) { duoWide = false; seatA(false); pose(t); root.updateMatrixWorld(true); fit(); } }
           else setTimeout(() => { if (!MS.disposed) { loadClips(A); loadClips(B); } }, 2500);
         }
+        await waitUnpaused(); if (MS.disposed || IN.on || window.__JOTS_INTRO) return;
         if (pCdef && pCdef.ready && pCdef.mesh) {
           let gC = null;
           try { gC = await gltfP(pCdef.mesh); } catch (e) { info('third Articren not loaded:', e && e.message); }
@@ -1493,7 +1499,7 @@ IN.D.copy(IN.Dl); b.localToWorld(IN.D); IN.D.y += 0.03;
         if (cv.clientWidth !== lw || cv.clientHeight !== lh) { lw = cv.clientWidth; lh = cv.clientHeight; if (lw > 1) { fit(); adj = -120; ema = 16; } }
         try { if (window.DMCharLook) window.DMCharLook.tick(dt, { THREE, scene: (DU && DU.inBay && DU.bay) ? DU.bay.scene : scene, env: 'menu' }); } catch (e) {}
         try { if (window.DMSceneLight) { DMSceneLight.apply(scene, renderer, THREE); if (DU && DU.inBay && DU.bay) DMSceneLight.apply(DU.bay.scene, renderer, THREE); } } catch (e) {}
-        if (draw !== false) { if (DU && DU.inBay && DU.bay) renderer.render(DU.bay.scene, DU.bay.cam); else renderer.render(scene, camera); }
+        if (draw !== false) { if (IN.on || framesSeen < 4 || (framesSeen % 3) === 0) renderer.shadowMap.needsUpdate = true; if (DU && DU.inBay && DU.bay) renderer.render(DU.bay.scene, DU.bay.cam); else renderer.render(scene, camera); }
         if (++framesSeen === 3 && !MS.ready) { MS.ready = true; cv.classList.add('ms-in'); document.dispatchEvent(new CustomEvent('menuscene-ready')); try { const mv = document.querySelector('.menu-version'); if (mv && !/scene b/.test(mv.textContent)) mv.textContent += ' · scene b7'; } catch (e) {} info('ready (' + (renderer.backend && renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2') + ', pr ' + pr.toFixed(2) + ')'); }
       };
       previewOn = false; if (previewRaf) cancelAnimationFrame(previewRaf);

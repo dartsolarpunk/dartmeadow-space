@@ -119,9 +119,6 @@ export const HAIR_DEFAULT_CONFIG = {
       ]
     },
     boxes: [
-      { name: 'lensL', c: [0.041, 0.15, 0.0407], h: [0.0311, 0.018, 0.0149], margin: 0.001 },
-      { name: 'lensR', c: [-0.041, 0.15, 0.0407], h: [0.0311, 0.018, 0.0149], margin: 0.001 },
-      { name: 'frameBar', c: [0, 0.163, 0.042], h: [0.052, 0.0096, 0.0018], margin: 0.001 },
       { name: 'earL', c: [0.074, 0.088, -0.0135], h: [0.014, 0.035, 0.0425], margin: 0.001 },
       { name: 'earR', c: [-0.074, 0.088, -0.0135], h: [0.014, 0.035, 0.0425], margin: 0.001 }
     ]
@@ -862,7 +859,7 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
     return Math.min(4, m);
   })();
   const mesh = (childMul > 1 && THREE.InstancedMesh) ? new THREE.InstancedMesh(geo, mat, childMul) : new THREE.Mesh(geo, mat);
-  if (mesh.isInstancedMesh) { mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage); }
+  if (mesh.isInstancedMesh) { const idM = new THREE.Matrix4(); for (let i = 0; i < childMul; i++) mesh.setMatrixAt(i, idM); mesh.instanceMatrix.needsUpdate = true; mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage); }
   mesh.name = (CFG.name || 'Ariel') + 'HairStrands';
   mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = false;
   const camPos = new THREE.Vector3();
@@ -882,6 +879,7 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
     camera.getWorldPosition(camPos); haveCam = true; renderSeen = true;
     if (gpu === null) gpu = initGPU(renderer);
     if (gc === null && gpu) gc = initCompute(renderer);
+    if (needInit && !(pendingDt > 0)) pendingDt = 0.016;
     if (pendingDt > 0) { const d = pendingDt; pendingDt = 0; try { update(d); } catch (e) { if (!H._warned) { H._warned = 1; console.warn('[hair] update', e); } } }
     if (gpu && gpu.U && gpu.U.lDir) { try { _hairLightUniforms(scene); } catch (e) {} }
     if (mesh.material === mat && mat.userData.dmHairU) { try { _hairLightUniforms(scene, mat.userData.dmHairU); } catch (e) {} }
@@ -2041,7 +2039,8 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
     { const t = resolveTier();
       if (t !== curTier || CS !== sets[t]) { curTier = t; CS = sets[t]; cols = CS.cols; nCols = CS.n; colBuf = CS.buf; colSph = CS.sph; colHit = CS.hit; }
       tMrg = t >= 1 && !P.noMargin; tMid = t >= 2 && !P.noMid; tSep = (t >= 2 || (t >= 1 && P.selfCollision === true)) && !P.noSep; stats.tier = t; stats.cols = nCols; stats.boxes = P.noBoxes ? 0 : CS.nb; }
-    const hrM = P.hairRadius + (tMrg ? mrgMax : 0), nbAct = P.noBoxes ? 0 : CS.nb;
+    const hrEff = curTier >= 2 ? Math.max(P.hairRadius, 0.009) : P.hairRadius;
+    const hrM = hrEff + (tMrg ? mrgMax : 0), nbAct = P.noBoxes ? 0 : CS.nb;
     // colliders -> root-local capsules
     for (let c = 0; c < nCols; c++) {
       const C = cols[c], q = c * 7;
