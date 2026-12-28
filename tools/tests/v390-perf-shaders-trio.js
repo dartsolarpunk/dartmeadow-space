@@ -18,7 +18,7 @@ ok(/function buildFlightBoard\(\)\{[\s\S]{0,700}disposeObject3D\(boardFlight\)/.
 
 // Anya
 ok(/id: 'anya', name: 'Anya'/.test(chars) && /characterassests\/anya\/Anya_Character\.glb/.test(chars), 'Anya registered as an Articren');
-ok(/characterassests\/anya\/anya_hair_strands\.bin\?v=390/.test(chars), 'Anya hair groom registered');
+ok(/characterassests\/anya\/anya_hair_strands\.bin\?v=39\d+/.test(chars), 'Anya hair groom registered');
 for (const f of ['index.html', 'ui/dm-charselect.js', 'ui/dm-chars.js', 'ui/dm-friends.js']) {
   const src = rd(f).replace(/<!--[\s\S]*?-->/g, '');
   const vis = (src.match(/>[^<>]{0,200}\b[Pp]ilots?\b[^<>]{0,200}</g) || []).concat(src.match(/['"`][^'"`\n<>]{0,160}\bPilot\b[^'"`\n<>]{0,160}['"`]/g) || []);

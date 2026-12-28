@@ -599,7 +599,7 @@
       (async () => { try {
         const [mod, buf] = await Promise.all([import('../hair_strands.js?v=392'), fetch(HAIR_URL).then(r => { if (!r.ok) throw new Error('hair ' + r.status); return r.arrayBuffer(); })]);
         if (MS.disposed) return;
-        hair = mod.buildHair({ root, bones, mixer: C.mixer }, THREE, buf, { getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15, selfCollision: true } });
+        hair = mod.buildHair({ root, bones, mixer: C.mixer }, THREE, buf, { getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15 } });
         try { if (window.DMMenuWorld && DMMenuWorld.protectHair) DMMenuWorld.protectHair(root); } catch (e) {}
         if (A) { bindSeatCols(A, hair); A.hair = hair; } info('strand hair attached');
       } catch (e) { info('hair not attached:', e && e.message); } })();

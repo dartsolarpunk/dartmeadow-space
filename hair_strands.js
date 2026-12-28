@@ -1400,7 +1400,7 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
     t = t < 0 ? 0 : t > 1 ? 1 : t;
     const cx = ax + abx * t, cy = ay + aby * t, cz = az + abz * t;
     const dx = px - cx, dy = py - cy, dz = pz - cz;
-    const d2 = dx * dx + dy * dy + dz * dz, rr = r + P.hairRadius, ro = rr + cushion();
+    const d2 = dx * dx + dy * dy + dz * dz, rr = r + (curTier >= 2 ? Math.max(P.hairRadius, 0.009) : P.hairRadius), ro = rr + cushion();
     if (d2 < ro * ro) {
       const d = Math.sqrt(d2) || 1e-6, k = softTo(d, rr) / d;
       const nx = cx + dx * k, ny = cy + dy * k, nz = cz + dz * k;
@@ -1416,7 +1416,7 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
   // keep-out box (head / bone frame): push a point out along the axis of least penetration. bq = offset in CS.bbuf, mg = extra margin (child bundle). returns true on contact
   function boxPush(o, bq, mg) {
     const bb = CS.bbuf, dx = sp[o] - bb[bq], dy = sp[o + 1] - bb[bq + 1], dz = sp[o + 2] - bb[bq + 2];
-    const m = (bb[bq + 24] + P.hairRadius + mg + (P.softBox === false ? 0 : cushion())) * bb[bq + 25];   // (t1645u) keep-out boxes (glasses, face) carry the same cushion width as the scalp, so strands the soft scalp layer lifts are not pushed into them
+    const m = (bb[bq + 24] + (curTier >= 2 ? Math.max(P.hairRadius, 0.009) : P.hairRadius) + mg + (P.softBox === false ? 0 : cushion())) * bb[bq + 25];   // (t1645u) keep-out boxes (glasses, face) carry the same cushion width as the scalp, so strands the soft scalp layer lifts are not pushed into them
     const hx = bb[bq + 21] + m, hy = bb[bq + 22] + m, hz = bb[bq + 23] + m;
     const lx = bb[bq + 3] * dx + bb[bq + 4] * dy + bb[bq + 5] * dz, ly = bb[bq + 6] * dx + bb[bq + 7] * dy + bb[bq + 8] * dz, lz = bb[bq + 9] * dx + bb[bq + 10] * dy + bb[bq + 11] * dz;
     const ex = hx - Math.abs(lx), ey = hy - Math.abs(ly), ez = hz - Math.abs(lz);
@@ -2038,7 +2038,7 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
     // collision tier -> active collider set
     { const t = resolveTier();
       if (t !== curTier || CS !== sets[t]) { curTier = t; CS = sets[t]; cols = CS.cols; nCols = CS.n; colBuf = CS.buf; colSph = CS.sph; colHit = CS.hit; }
-      tMrg = t >= 1 && !P.noMargin; tMid = t >= 2 && !P.noMid; tSep = (t >= 2 || (t >= 1 && P.selfCollision === true)) && !P.noSep; stats.tier = t; stats.cols = nCols; stats.boxes = P.noBoxes ? 0 : CS.nb; }
+      tMrg = t >= 1 && !P.noMargin; tMid = t >= 2 && !P.noMid; tSep = (t >= 2 || (t >= 1 && P.selfCollision === true)) && P.selfCollision !== false && !P.noSep; stats.tier = t; stats.cols = nCols; stats.boxes = P.noBoxes ? 0 : CS.nb; }
     const hrEff = curTier >= 2 ? Math.max(P.hairRadius, 0.009) : P.hairRadius;
     const hrM = hrEff + (tMrg ? mrgMax : 0), nbAct = P.noBoxes ? 0 : CS.nb;
     // colliders -> root-local capsules
