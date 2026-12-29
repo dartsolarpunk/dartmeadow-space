@@ -20726,7 +20726,7 @@ function _pwWorldTick(dt){
   const G=PW.ground; G.viewR=groundR; PW._groundR=groundR;
   // the sky dome thins to space as you climb (airless worlds: open space all the way down)
   const pal=PW.pal, _shBl=(PW._shBl||(PW._shBl={dome:0,innerShell:0,outerShell:0,fogLift:0}));
-  const dome=window.DMSpaceHandoff?DMSpaceHandoff.computeBlend(alt,PWF.reveal,_pwHO,!!pal.atmos,_shBl).dome:(pal.atmos?1-_smooth01((alt-400)/1400):0);
+  const dome=window.DMSpaceHandoff?DMSpaceHandoff.computeBlend(alt,PWF.reveal,_pwHO.body===PW.body?_pwHO:null,!!pal.atmos,_shBl).dome:(pal.atmos?1-_smooth01((alt-400)/1400):0);
   PW.skyK=dome;
   // coming down to land: the ground under the board gets a bigger slice so it's finished at touchdown
   const landing=fly&&atmoState&&atmoState.landing;
@@ -21106,6 +21106,7 @@ function _pwClose(opts){
   ['surface-overlay','atmo-overlay'].forEach(id=>{ const o=$(id); if(o){ o.style.display='none'; o.style.opacity=''; o.style.transition=''; o.style.pointerEvents=''; } });
   document.body.classList.remove('pw-hud');
   if(body&&body.mesh) body.mesh.visible=true;   // the orbit globe is the planet again
+  try{ if(body&&window.DMSpaceHandoff) DMSpaceHandoff.resetBody(body); }catch(e){}
   _pwfOff(); _pwfReveal(1);
   try{ if(window.DM_HAZ) DM_HAZ.close(scene); }catch(e){}   // detach the hazard / protection / underwater objects before the world's scene is disposed
   _crM('pw:close:fac');
@@ -21914,7 +21915,7 @@ function _pwHandoff(b,dr){
   H.step(st,dr,A?A.radii(b,1):1.1,_planetR());
   return st;
 }
-function _pwHandoffReset(b){ _pwHO.body=null; _pwHO.visible=false; _pwHO.reveal=0; try{ if(b&&window.DMAtmoShell) DMAtmoShell.forget(b); if(b&&window.DMSpaceHandoff) DMSpaceHandoff.resetBody(b); }catch(e){} }
+function _pwHandoffReset(b){ _pwHO.body=null; _pwHO.visible=false; _pwHO.reveal=0; _pwHO.downAlt=PWS_DOWN; try{ if(b&&window.DMAtmoShell) DMAtmoShell.forget(b); if(b&&window.DMSpaceHandoff) DMSpaceHandoff.resetBody(b); }catch(e){} }
 // the space minimap globe follows the same visible gate: a world the surface hand-off owns brings it up only at its shell
 function _pwGlobeNear(b){
   if(!b||b.isSystemEnter||!window.DMPwHandoff||window.DM_FLAT_WORLD||b.isAsteroid||b.type==='Comet') return b;
