@@ -765,7 +765,7 @@ html,body{width:100%;height:var(--app-h);overflow:hidden;overscroll-behavior:non
 .tmpl-btn.active{background:rgba(var(--hi-rgb),0.18);border-color:var(--gold);color:var(--gold);box-shadow:0 0 10px rgba(var(--hi-rgb),.25);}
 #board-name-input:focus{border-color:var(--cyan);box-shadow:var(--glow-sm);}
 #builder-viewport{flex:1;position:relative;overflow:hidden;background:radial-gradient(ellipse 100% 80% at 50% 60%,#030a1f 0%,#000308 60%);}
-#builder-canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block;touch-action:none;}
+#builder-canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block;object-fit:cover;touch-action:none;}
 #builder-hud{position:absolute;top:10px;right:10px;font-family:var(--font-mono);font-size:0.55rem;color:rgba(var(--acc-rgb),0.5);text-align:right;pointer-events:none;}
 #builder-name-display{position:absolute;bottom:72px;left:50%;transform:translateX(-50%);font-family:var(--font-hud);font-size:0.8rem;letter-spacing:0.2em;color:var(--cyan);text-shadow:var(--glow-sm);white-space:nowrap;pointer-events:none;}
 #builder-footer{position:absolute;bottom:0;left:0;right:0;padding:0.6rem 0.8rem;background:rgba(var(--panel-rgb),0.92);border-top:1px solid var(--border);display:flex;gap:0.5rem;align-items:center;}
@@ -775,7 +775,7 @@ html,body{width:100%;height:var(--app-h);overflow:hidden;overscroll-behavior:non
 .launch-btn.gold:hover{background:rgba(var(--hi-rgb),0.22);}
 
 /* FLIGHT */
-#flight-canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block;touch-action:none;z-index:1;}
+#flight-canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block;object-fit:cover;touch-action:none;z-index:1;}
 /* in a world's sky or on its ground the one canvas stays; the space HUD hides under the sky/ground HUD */
 body.pw-hud #screen-flight > :not(#flight-canvas){display:none !important;}
 /* AR corners */
@@ -1093,6 +1093,7 @@ body[data-dm-screen]:not([data-dm-screen="flight"]) #dm-flash,body[data-dm-scree
 <script src="ui/dm-necklace-sim.js?v=357" defer></script>
 <script src="ui/dm-charm.js?v=365" defer></script>
 <script src="ui/dm-flash.js?v=387" defer></script>
+<script src="ui/dm-boot-fit.js?v=392" defer></script>
 <script src="ui/dm-menuscene.js?v=392" defer></script>
 <script src="ui/dm-menuworld.js?v=390" defer></script>   <!-- 3D world behind the character select + studio (hangar bay / observation deck, planet, stars); ?menuscene=off|low -->
 <script src="ui/dm-chars.js?v=392" defer></script>   <!-- character registry + profile (selection / colours / logos); pure data -->
@@ -7235,6 +7236,7 @@ function _queueFlightResize(){
 window.addEventListener('resize',_queueFlightResize);
 window.addEventListener('orientationchange',_queueFlightResize);
 if(window.visualViewport)window.visualViewport.addEventListener('resize',_queueFlightResize);
+try{ const _fc=document.getElementById('flight-canvas'); if(_fc&&window.DMBootFit&&window.DMBootFit.watchCanvas) window.DMBootFit.watchCanvas(_fc,_queueFlightResize,{jitterPx:3}); }catch(_){}
 function _applyFlightResizeIfPending(){
   if(!_flightPendingResize)return;
   const {w:nW,h:nH}=_flightPendingResize;_flightPendingResize=null;
