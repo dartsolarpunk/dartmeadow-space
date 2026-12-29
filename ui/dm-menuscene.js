@@ -597,7 +597,7 @@
       /* hair: build via buildHair directly so nothing leaks into window.DART_HAIR */
       let hair = null;
       (async () => { try {
-        const [mod, buf] = await Promise.all([import('../hair_strands.js?v=397'), fetch(HAIR_URL).then(r => { if (!r.ok) throw new Error('hair ' + r.status); return r.arrayBuffer(); })]);
+        const [mod, buf] = await Promise.all([import('../hair_strands.js?v=398'), fetch(HAIR_URL).then(r => { if (!r.ok) throw new Error('hair ' + r.status); return r.arrayBuffer(); })]);
         if (MS.disposed) return;
         hair = mod.buildHair({ root, bones, mixer: C.mixer }, THREE, buf, { getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15 } });
         try { if (window.DMMenuWorld && DMMenuWorld.protectHair) DMMenuWorld.protectHair(root); } catch (e) {}
@@ -728,7 +728,7 @@
         const initHands = def && def.defaultHands ? (() => { const m = {}; for (const k in def.defaultHands) { const q = def.defaultHands[k]; if (Array.isArray(q) && q.length >= 4) m[k] = new THREE.Quaternion(q[0], q[1], q[2], q[3]); } return m; })() : null;
         const X = { id: def.id, def, holder: h, root: r, bones: bn, rest: rs, C: Cb, P: Pb, hipsRoot: hr, ankleUp: up, ankleDown: dn, mir: -1, handDown: false, hands: initHands, hair: null };
         (async () => { try {
-          const [mod, buf, cfg] = await Promise.all([import('../hair_strands.js?v=397'), fetch(def.hair.url).then(rr => { if (!rr.ok) throw new Error('hair ' + rr.status); return rr.arrayBuffer(); }),
+          const [mod, buf, cfg] = await Promise.all([import('../hair_strands.js?v=398'), fetch(def.hair.url).then(rr => { if (!rr.ok) throw new Error('hair ' + rr.status); return rr.arrayBuffer(); }),
             def.hair.configUrl ? fetch(def.hair.configUrl).then(rr => rr.ok ? rr.json() : null).catch(() => null) : Promise.resolve(null)]);
           if (MS.disposed || (B !== X && C3 !== X)) return;   // (v390) Anya's groom attaches too
           X.hair = mod.buildHair({ root: r, bones: bn, mixer: Cb.mixer }, THREE, buf, { config: cfg || undefined, character: true, getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15 } });
