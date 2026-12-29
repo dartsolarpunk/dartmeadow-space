@@ -1999,12 +1999,24 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
       if (bad) { for (let k = 0; k < K * 3; k++) { sp[b + k] = restM[b + k]; sq[b + k] = restM[b + k]; } resanitized++; }
     }
   }
-  let bAcc = 0, bCnt = 0;
+  let bAcc = 0, bCnt = 0, restMValid = false;
+  const _restMat = new Float32Array(16);
+  function _matSame16(a, b) {
+    for (let i = 0; i < 16; i++) { if (a[i] !== b[i]) return false; }
+    return true;
+  }
   function _update(dt) {
     if (!P.enabled || !(dt > 0) || !root.visible) return;
-    // (v259) frame-budget ladder (ui/dm-budget.js, stage 'hair'): the guide solver (~10-13 ms a frame on the tablet) runs every 3rd frame with the accumulated step
-    // (capped well below the 0.25 s hitch reset), the strands keep moving, the cost drops to a third.
-    { const B = (typeof window !== 'undefined') ? window.DMBudget : null, ev = B && B.on && B.hairEvery ? B.hairEvery() : 1;
+    // (v259) frame-budget ladder (ui/dm-budget.js, stage 'hair') + camera-distance cadence adapted from dartsolarpunk/coral (src/main.js):
+    // far characters (> 28 u: 1/2 rate, > 60 u: 1/4 rate) step with accumulated dt capped below hitch threshold while keeping all strands intact.
+    { const B = (typeof window !== 'undefined') ? window.DMBudget : null;
+      let ev = B && B.on && B.hairEvery ? B.hairEvery() : 1;
+      if (haveCam && haveLast && !needInit && settleT <= 0 && !P.noDistanceCadence) {
+        const cdx = camPos.x - lastRootW.x, cdy = camPos.y - lastRootW.y, cdz = camPos.z - lastRootW.z;
+        const cd2 = cdx * cdx + cdy * cdy + cdz * cdz;
+        if (cd2 > 3600 && ev < 4) ev = 4;
+        else if (cd2 > 784 && ev < 2) ev = 2;
+      }
       if (ev > 1) { bAcc += dt; if ((++bCnt % ev) !== 0) return; dt = bAcc > 0.05 ? 0.05 : bAcc; bAcc = 0; } else if (bAcc > 0) { bAcc = 0; } }
     const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     if (dt >= 0.25) hitch = true;
@@ -2041,20 +2053,29 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
       tMrg = t >= 1 && !P.noMargin; tMid = t >= 2 && !P.noMid; tSep = (t >= 2 || (t >= 1 && P.selfCollision === true)) && P.selfCollision !== false && !P.noSep; stats.tier = t; stats.cols = nCols; stats.boxes = P.noBoxes ? 0 : CS.nb; }
     const hrEff = curTier >= 2 ? Math.max(P.hairRadius, 0.009) : P.hairRadius;
     const hrM = hrEff + (tMrg ? mrgMax : 0), nbAct = P.noBoxes ? 0 : CS.nb;
-    // colliders -> root-local capsules
+    // colliders -> root-local capsules (dirty-check bone cache adapted from dartsolarpunk/coral src/core/physics.js: all collision bodies intact, skip unchanged transforms)
+    const hrMCush = hrM + cushion();
     for (let c = 0; c < nCols; c++) {
       const C = cols[c], q = c * 7;
       tmpM.multiplyMatrices(rootInv, C.bone.matrixWorld);
+      const te = tmpM.elements;
+      if (C._m && C._tier === curTier && Math.abs(C._hrM - hrMCush) < 1e-6 && _matSame16(C._m, te)) continue;
+      if (!C._m) C._m = new Float32Array(16);
+      C._m.set(te); C._tier = curTier; C._hrM = hrMCush;
       tmpA.copy(C.a).applyMatrix4(tmpM); tmpB.copy(C.b).applyMatrix4(tmpM);
       colBuf[q] = tmpA.x; colBuf[q + 1] = tmpA.y; colBuf[q + 2] = tmpA.z; colBuf[q + 3] = tmpB.x; colBuf[q + 4] = tmpB.y; colBuf[q + 5] = tmpB.z; colBuf[q + 6] = C.r;
       const p8 = c * 8;
       colSph[p8] = (tmpA.x + tmpB.x) / 2; colSph[p8 + 1] = (tmpA.y + tmpB.y) / 2; colSph[p8 + 2] = (tmpA.z + tmpB.z) / 2;
-      colSph[p8 + 3] = tmpA.distanceTo(tmpB) / 2 + C.r + hrM + cushion();
+      colSph[p8 + 3] = tmpA.distanceTo(tmpB) / 2 + C.r + hrMCush;
     }
-    // keep-out boxes (tier >= 1) -> root-local frame: t, Ainv (3x3 rows), A (3 columns), half extents, margin, 1/scale, bounding sphere
+    // keep-out boxes (tier >= 1) -> root-local frame (dirty-check bone cache avoids redundant 4x4 invert() & determinant() when bone is still)
     for (let c = 0; c < nbAct; c++) {
       const B = CS.boxes[c], o = c * BOXS, bb = CS.bbuf;
-      tmpM.multiplyMatrices(rootInv, B.bone.matrixWorld); const e = tmpM.elements, sc = Math.cbrt(Math.abs(tmpM.determinant())) || 1;
+      tmpM.multiplyMatrices(rootInv, B.bone.matrixWorld); const e = tmpM.elements;
+      if (B._m && B._tier === curTier && B._hrM === hrM && _matSame16(B._m, e)) continue;
+      if (!B._m) B._m = new Float32Array(16);
+      B._m.set(e); B._tier = curTier; B._hrM = hrM;
+      const sc = Math.cbrt(Math.abs(tmpM.determinant())) || 1;
       tmpA.copy(B.c).applyMatrix4(tmpM); bb[o] = tmpA.x; bb[o + 1] = tmpA.y; bb[o + 2] = tmpA.z;
       tmpM2.copy(tmpM).invert(); const ie = tmpM2.elements;
       bb[o + 3] = ie[0]; bb[o + 4] = ie[4]; bb[o + 5] = ie[8]; bb[o + 6] = ie[1]; bb[o + 7] = ie[5]; bb[o + 8] = ie[9]; bb[o + 9] = ie[2]; bb[o + 10] = ie[6]; bb[o + 11] = ie[10];
@@ -2078,12 +2099,16 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
     }
     gcWasOn = onGPU;
     let reset = needInit || popped, shx = 0, shy = 0, shz = 0;
-    // guide rest pose in root-local
-    for (let i = 0; i < GK && !onGPU; i++) {
-      const o = i * 3, x = gRest[o], y = gRest[o + 1], z = gRest[o + 2];
-      restM[o] = me[0] * x + me[4] * y + me[8] * z + me[12];
-      restM[o + 1] = me[1] * x + me[5] * y + me[9] * z + me[13];
-      restM[o + 2] = me[2] * x + me[6] * y + me[10] * z + me[14];
+    // guide rest pose in root-local (exact matrix cache when head bone matrix is unchanged and warp is off)
+    if (!onGPU && (!restMValid || reset || (WARP && WARP.on) || !_matSame16(_restMat, me))) {
+      for (let i = 0; i < GK; i++) {
+        const o = i * 3, x = gRest[o], y = gRest[o + 1], z = gRest[o + 2];
+        restM[o] = me[0] * x + me[4] * y + me[8] * z + me[12];
+        restM[o + 1] = me[1] * x + me[5] * y + me[9] * z + me[13];
+        restM[o + 2] = me[2] * x + me[6] * y + me[10] * z + me[14];
+      }
+      _restMat.set(me);
+      restMValid = !(WARP && WARP.on);
     }
     // (v379) the roots ride the skinned scalp / nape: each guide's rest is carried by the skin displacement at its root
     warpFrame();
@@ -2266,6 +2291,14 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
         pos[vo + 3] = px + wx; pos[vo + 4] = py + wy; pos[vo + 5] = pz + wz;
         nrm[vo] = nx; nrm[vo + 1] = ny; nrm[vo + 2] = nz; nrm[vo + 3] = nx; nrm[vo + 4] = ny; nrm[vo + 5] = nz;
       }
+    }
+    // Partial GPU buffer upload adapted from dartsolarpunk/coral (src/world/lod.js) when strandFraction < 1
+    if (aPos.clearUpdateRanges && NR < N) {
+      const rangeCnt = NR * K * 6;
+      aPos.clearUpdateRanges(); aPos.addUpdateRange(0, rangeCnt);
+      aNrm.clearUpdateRanges(); aNrm.addUpdateRange(0, rangeCnt);
+    } else if (aPos.clearUpdateRanges) {
+      aPos.clearUpdateRanges(); aNrm.clearUpdateRanges();
     }
     aPos.needsUpdate = true; aNrm.needsUpdate = true;
     stats.ms = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;

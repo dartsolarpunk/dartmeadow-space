@@ -3071,6 +3071,10 @@ function goScreen(name){
   try{
     clearTimeout(goScreen._sgT);
     if(name!=='menu'&&window.DMMem&&DMMem.lean()) goScreen._sgT=setTimeout(function _sgK(){ if(STATE.screen==='menu') return; if(typeof INTRO!=='undefined'&&INTRO.on){ goScreen._sgT=setTimeout(_sgK,2000); return; } disposeStartBtnTurntable(); },name==='flight'?4000:1500);
+    // Stop Skyboard Builder RAF when leaving builder (frame-pacing pattern adapted from dartsolarpunk/coral src/main.js)
+    if(_prevScreen==='builder'&&name!=='builder'&&typeof builderAnimId!=='undefined'&&builderAnimId){
+      cancelAnimationFrame(builderAnimId); builderAnimId=0;
+    }
     if(window.DMMem&&DMMem.lean()&&typeof builderRenderer!=='undefined'&&builderRenderer){
       if(_prevScreen==='builder'&&name!=='builder') DMMem.park(builderRenderer,'builder');
       else if(name==='builder') DMMem.unpark(builderRenderer);
@@ -4566,6 +4570,7 @@ async function initBuilderScene(){
       const H=cv.offsetHeight||(vpEl&&vpEl.offsetHeight)||window.innerHeight;
       if(W>10&&H>10){builderRenderer.setSize(W,H);builderCamera.aspect=W/H;_builderFov();builderCamera.updateProjectionMatrix();}
       _rebuildBoard();
+      if(typeof _startBuilderLoop==='function') _startBuilderLoop();
     },50);
     return;
   }
@@ -4595,36 +4600,58 @@ async function initBuilderScene(){
   // fallback assumed a fixed 300px sidebar always eats into window
   // width — wrong now that the sidebar is an off-canvas drawer on
   // narrow screens (viewport is full width there).
+  // ResizeObserver + cached CSS size & DPR avoids per-frame layout reads and DPR>1 drawing-buffer reallocations (adapted from dartsolarpunk/coral)
+  let _bLastW=0,_bLastH=0,_bLastDpr=0,_bResizeDirty=true;
   function resizeBuilderRenderer(){
+    _bResizeDirty=false;
     const vpEl = document.getElementById('builder-viewport');
     const W=cv.offsetWidth||(vpEl&&vpEl.offsetWidth)||window.innerWidth;
     const H=cv.offsetHeight||(vpEl&&vpEl.offsetHeight)||window.innerHeight;
-    if(W>10&&H>10&&(builderRenderer.domElement.width!==W||builderRenderer.domElement.height!==H)){
+    const dpr=Math.min(window.devicePixelRatio||1,2);
+    if(W>10&&H>10&&(W!==_bLastW||H!==_bLastH||dpr!==_bLastDpr)){
+      _bLastW=W; _bLastH=H; _bLastDpr=dpr;
+      builderRenderer.setPixelRatio(dpr);
       builderRenderer.setSize(W,H);builderCamera.aspect=W/H;_builderFov();builderCamera.updateProjectionMatrix();
     }
   }
+  const _bMarkResize=()=>{ _bResizeDirty=true; };
+  window.addEventListener('resize',_bMarkResize);
+  if(typeof ResizeObserver!=='undefined'){ try{ new ResizeObserver(_bMarkResize).observe(document.getElementById('builder-viewport')||cv); }catch(e){} }
   resizeBuilderRenderer();
-  let lastFrame=Date.now();
-  (function loop(){
-    builderAnimId=requestAnimationFrame(loop);
+  let lastFrame=performance.now(), _bHudAt=0;
+  const _bhFps=$('bh-fps'), _bhPoly=$('bh-poly');
+  function _builderFrame(){
+    if(STATE.screen!=='builder'){ builderAnimId=0; return; }
+    builderAnimId=requestAnimationFrame(_builderFrame);
+    if(document.hidden){ lastFrame=performance.now(); return; }
+    const now=performance.now();
     builderControls.update();
     if(boardGroup){
       boardGroup.rotation.y+=0.004;
-      boardGroup.position.y=Math.sin(Date.now()*.0008)*.06;
-      // Animate DART ring devices — counter-rotate inner rings for energy effect
-      boardGroup.children.forEach(child=>{
-        if(child.isGroup){
-          const t=Date.now()*.001;
-          if(child.children[1])child.children[1].rotation.z=t*1.2;   // ring1 spins
-          if(child.children[2])child.children[2].rotation.z=-t*1.8;  // ring2 counter-spins
-          if(child.children[3])child.children[3].rotation.y=t*2.5;   // node pulses
+      boardGroup.position.y=Math.sin(now*.0008)*.06;
+      // Animate DART ring devices — zero-alloc index loop (adapted from dartsolarpunk/coral)
+      const ch=boardGroup.children, nCh=ch.length, t=now*.001;
+      for(let i=0;i<nCh;i++){
+        const child=ch[i];
+        if(child&&child.isGroup){
+          const cc=child.children;
+          if(cc[1])cc[1].rotation.z=t*1.2;   // ring1 spins
+          if(cc[2])cc[2].rotation.z=-t*1.8;  // ring2 counter-spins
+          if(cc[3])cc[3].rotation.y=t*2.5;   // node pulses
         }
-      });
+      }
     }
-    resizeBuilderRenderer();
+    if(_bResizeDirty) resizeBuilderRenderer();
     builderRenderer.render(builderScene,builderCamera); _shotGrab(builderRenderer);
-    const now=Date.now();$('bh-fps').textContent=Math.round(1000/(now-lastFrame))+' fps';lastFrame=now;$('bh-poly').textContent=(builderRenderer.info.render.triangles/1000).toFixed(1)+'k tri';
-  })();
+    const dtMs=now-lastFrame; lastFrame=now;
+    if(now-_bHudAt>=250){
+      _bHudAt=now;
+      if(_bhFps&&dtMs>0) _bhFps.textContent=Math.round(1000/dtMs)+' fps';
+      if(_bhPoly) _bhPoly.textContent=(builderRenderer.info.render.triangles/1000).toFixed(1)+'k tri';
+    }
+  }
+  window._startBuilderLoop=function(){ if(!builderAnimId&&STATE.screen==='builder'){ _bResizeDirty=true; lastFrame=performance.now(); builderAnimId=requestAnimationFrame(_builderFrame); } };
+  _startBuilderLoop();
 }
 
 function _rebuildBoard(){
@@ -7301,6 +7328,8 @@ function _startFlightLoop(){
   _flightLoopLast=performance.now();
   (function loop(){
     flightAnimId=requestAnimationFrame(loop);
+    // Visibility gate adapted from dartsolarpunk/coral (src/main.js): pause sim/render while tab/PWA is backgrounded
+    if(document.hidden){ _flightLoopLast=performance.now(); return; }
     const now=performance.now(); DMPerf.frame();
     if(window._dmGpuDefer) window._dmGpuDefer.tick();   // (v332) released GPU buffers due for destruction (no allocation when none are)
     // (t1536b) real-time on slow frames. v162 treated EVERY frame over 250 ms as a stall and advanced it by 1/60 s, so at 2-4 fps (a slow tablet after landing, a
@@ -20165,6 +20194,9 @@ async function _pwOpen(body,site,mode,focus){
     const c=PW.camera, gh=(_surfHeight&&_surfHeight(focus.x,focus.z))||0;
     c.position.set(focus.x,gh+(mode==='walk'?3:60),focus.z+8); c.lookAt(focus.x,gh,focus.z);
     if(PW.atmo){ PW.atmo.mesh.visible=true; }
+    // Staged breathe() yield adapted from dartsolarpunk/coral (src/main.js): let current frame paint before shader compilation
+    await new Promise(res=>setTimeout(res,0));
+    if(gen!==PW.gen||!PW.active) return false;
     // (v307) a compile that never settles (lost device, a pipeline that never resolves) must not hold PW.opening for good: it blocks every later
     // world open and hides the space globe. Take over after 60 s; the compile carries on in the background.
     if(flightRenderer.compileAsync) await Promise.race([_pwCompileStaged(gen),new Promise(res=>setTimeout(res,60000))]);
@@ -21739,19 +21771,23 @@ function _pwBeginSpace(){
 // the sky's follow distance for this camera (what the space camera eases to at the top of the air)
 function _atmoCamBack(){ const o=camMode===0?ATMO_CAM_FOLLOW:(CAM_OFFSETS[camMode]||ATMO_CAM_FOLLOW); return o.back*ATMO_BOARD_SCALE*2.5; }
 // space → the planet's scale, eased by height: 1 far out, the sky's at the top of the air
+// Zero-allocation scratch math for space-to-ground transitions (pattern adapted from dartsolarpunk/coral src/core/physics.js)
+const _pwScOut={t:0,Sx:1,f:1,fc:1,mk:1};
+let _pwDq=null,_pwQi=null,_pwP0=null,_pwStepV=null,_pwOutFwd=null,_pwAimQ=null;
 function _pwSpaceScale(alt,b){
   const R=_planetR(), Sx=R/_bodyR(b);
   const t=_smooth01(Math.log(Math.max(alt,PWS_DOWN)/PWS_DOWN)/Math.log(3*R/PWS_DOWN));
   const fa=ATMO_BOARD_SCALE/(FLIGHT_BOARD_WORLD_SCALE*Sx), fca=_atmoCamBack()/((CAM_OFFSETS[camMode]||CAM_OFFSETS[0]).back*Sx);
   const mul=DART_MODES[dartSpeedMode].multiplier;
-  return {t,Sx,f:Math.pow(fa,1-t),fc:Math.pow(fca,1-t),mk:(1+(mul-1)*t)/mul};
+  _pwScOut.t=t; _pwScOut.Sx=Sx; _pwScOut.f=Math.pow(fa,1-t); _pwScOut.fc=Math.pow(fca,1-t); _pwScOut.mk=(1+(mul-1)*t)/mul;
+  return _pwScOut;
 }
 function _pwSpaceStep(dt,first){
   const sp=STATE.flight, b=PW.body, S=PW.sp; if(!sp||!b||!S) return;
   // 1. the worlds move on the clock; this one carries the board round with it
   try{ updateBodies(dt); }catch(e){ _animLoopWarn('updateBodies',e); }
   const track=typeof ASSIST!=='undefined'&&ASSIST.mode&&(ASSIST.mode==='focus'||ASSIST.mode==='orbit'||ASSIST.mode==='home');
-  const dq=b.mesh.quaternion.clone().multiply(S.Q.clone().invert());
+  const dq=(_pwDq||(_pwDq=new THREE.Quaternion())).copy(b.mesh.quaternion).multiply((_pwQi||(_pwQi=new THREE.Quaternion())).copy(S.Q).invert());
   if(!track){
     sp.pos.sub(S.P).applyQuaternion(dq).add(b.mesh.position);
     spQuat(sp).premultiply(dq).normalize(); try{ spSyncLegacy(sp); }catch(e){}
@@ -21761,11 +21797,11 @@ function _pwSpaceStep(dt,first){
   // 2. fly — the space flight model, scaled by height
   let la=_pwsLatLonAlt(b,sp.pos);
   const sc=_pwSpaceScale(la.alt,b);
-  const p0=sp.pos.clone();
+  const p0=(_pwP0||(_pwP0=new THREE.Vector3())).copy(sp.pos);
   const manual=!!(JOY.Lx||JOY.Ly||JOY.Rx||JOY.Ry||KEYS['KeyW']||KEYS['KeyS']||KEYS['KeyA']||KEYS['KeyD']||KEYS['ArrowUp']||KEYS['ArrowDown']||KEYS['ArrowLeft']||KEYS['ArrowRight']);
   if(manual&&S.out) S.out=false;
   if(!first) try{ updateFlight(dt); }catch(e){ _animLoopWarn('updateFlight',e); }
-  const step=sp.pos.clone().sub(p0);
+  const step=(_pwStepV||(_pwStepV=new THREE.Vector3())).copy(sp.pos).sub(p0);
   sp.pos.copy(p0).addScaledVector(step,sc.f*sc.mk);
   // the autopilot out to space (TO SPACE)
   if(S.out) _pwSpaceOutTick(sp,b,sc,dt);
@@ -21811,7 +21847,7 @@ function _pwSpaceStep(dt,first){
 }
 // TO SPACE / LIFTOFF: keep climbing out (away from the ground and on along the heading) until the world closes
 function _pwSpaceOutTick(sp,b,sc,dt){
-  const up=_pwVec(2).copy(sp.pos).sub(b.mesh.position).normalize(), fwd=spForward(sp).clone();
+  const up=_pwVec(2).copy(sp.pos).sub(b.mesh.position).normalize(), fwd=(_pwOutFwd||(_pwOutFwd=new THREE.Vector3())).copy(spForward(sp));
   const dir=up.multiplyScalar(0.8).addScaledVector(fwd,0.2).normalize();
   const spd=0.25*Math.max(0.05,sc.f);
   sp.vel.lerp(_pwVec(3).copy(dir).multiplyScalar(0.25),0.08);
@@ -21825,7 +21861,7 @@ function _pwAimLevel(sp,b,dir,dt,rate){
   const up=_pwVec(4).copy(sp.pos).sub(b.mesh.position).normalize();
   if(Math.abs(up.dot(dir))>0.999) return;
   M.lookAt(sp.pos,_pwVec(1).copy(sp.pos).add(dir),up);
-  const aim=new THREE.Quaternion().setFromRotationMatrix(M);
+  const aim=(_pwAimQ||(_pwAimQ=new THREE.Quaternion())).setFromRotationMatrix(M);
   spQuat(sp).slerp(aim,1-Math.exp(-(dt||1/60)*rate)).normalize(); try{ spSyncLegacy(sp); }catch(e){}
 }
 // Under the top of the air: the world's near ground takes over from open
