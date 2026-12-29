@@ -167,6 +167,7 @@
   }
 
   let _seed = DEFAULT_SEED;
+  // Tiny, naturally bounded catalog cache (overview, quadrants of real cells, cluster catalog, habitable/map lists).
   const _cache = new Map();
   function cached(key, make) {
     const k = _seed + '|' + key;
@@ -175,7 +176,33 @@
     _cache.set(k, v);
     return v;
   }
-  function setSeed(s) { _seed = (s == null || s === '') ? DEFAULT_SEED : s; _cache.clear(); return _seed; }
+  // Bounded LRU caches for charted galaxies / systems / worlds (oldest entry evicted first).
+  const LRU_GALAXIES = 16, LRU_SYSTEMS = 64, LRU_WORLDS = 64;
+  const _galLRU = new Map(), _chartLRU = new Map(), _sysLRU = new Map(), _worldLRU = new Map();
+  function lruGet(map, key) {
+    const k = _seed + '|' + key;
+    if (!map.has(k)) return undefined;
+    const v = map.get(k);
+    map.delete(k); map.set(k, v);
+    return v;
+  }
+  function lruSet(map, key, v, max) {
+    const k = _seed + '|' + key;
+    if (map.has(k)) map.delete(k);
+    map.set(k, v);
+    while (map.size > max) map.delete(map.keys().next().value);
+    return v;
+  }
+  function lruCached(map, key, max, make) {
+    const hit = lruGet(map, key);
+    if (hit !== undefined) return hit;
+    return lruSet(map, key, make(), max);
+  }
+  function clearCaches() { _cache.clear(); _galLRU.clear(); _chartLRU.clear(); _sysLRU.clear(); _worldLRU.clear(); }
+  function cacheStats() {
+    return { catalog: _cache.size, galaxies: _galLRU.size, charts: _chartLRU.size, systems: _sysLRU.size, worlds: _worldLRU.size, limits: { galaxies: LRU_GALAXIES, systems: LRU_SYSTEMS, worlds: LRU_WORLDS } };
+  }
+  function setSeed(s) { _seed = (s == null || s === '') ? DEFAULT_SEED : s; clearCaches(); return _seed; }
   function baseSeed() { return parseSeed(_seed); }
 
   function formatCellId(gx, gy, gz, dx, dy) {
@@ -248,11 +275,23 @@
 
   /* ── Tier 2 ── */
   // Ported from Radical Deepscale Visible Universe Engine (hierarchy.js generateQuadrant).
+  function normCellId(cellId) {
+    const s = String(cellId == null ? '' : cellId).toUpperCase().replace(/-CL$/, '');
+    return /^C-\d{4}$/.test(s) ? s : null;
+  }
+  function findCell(cellId) {
+    const id = normCellId(cellId);
+    if (!id) return null;
+    return generateUniverseOverview().cells.find(function (c) { return c.id === id; }) || null;
+  }
   function generateQuadrant(cell) {
-    const cellId = typeof cell === 'string' ? cell : cell.id;
+    if (cell == null) return null;
+    const rawId = typeof cell === 'string' ? cell : cell.id;
+    const cellId = normCellId(rawId);
+    const cellRec = cellId ? findCell(cellId) : null;
+    if (!cellRec) return null; // unknown / arbitrary cell: reject, generate & cache nothing
     return cached('quadrant:' + cellId, function () {
-      const ov = generateUniverseOverview();
-      const rec = typeof cell === 'object' && cell.density != null ? cell : ov.cells.find(function (c) { return c.id === cellId; });
+      const rec = typeof cell === 'object' && cell.density != null ? cell : cellRec;
       const qSeed = hashString(_seed + ':quadrant:' + cellId, baseSeed());
       const rng = mulberry32(qSeed);
       const density = rec && rec.density != null ? rec.density : 0.65;
@@ -290,26 +329,48 @@
   }
   function isProceduralGalaxy(gid) { return typeof gid === 'string' && gid.indexOf(GALAXY_PREFIX) === 0; }
   function findGalaxy(gid) {
-    const id = isProceduralGalaxy(gid) ? galaxyIdFromTravel(gid) : String(gid || '').toUpperCase();
-    const cellId = id.split('-G')[0];
-    const q = generateQuadrant(cellId);
+    if (gid == null) return null;
+    const raw = typeof gid === 'string' ? gid : gid.id;
+    if (typeof raw !== 'string') return null;
+    const id = isProceduralGalaxy(raw) ? galaxyIdFromTravel(raw) : raw.toUpperCase();
+    if (!/^C-\d{4}-G\d{2}$/.test(id)) return null;
+    const q = generateQuadrant(id.split('-G')[0]);
+    if (!q) return null;
     return q.galaxies.find(function (g) { return g.id === id; }) || null;
   }
 
   // Ported from Radical Deepscale Visible Universe Engine (hierarchy.js generateGalaxy).
+  const GREEK = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa', 'Lambda', 'Sigma', 'Omega'];
+  // Deterministic unique name within one galaxy: on collision append a Greek tag, then a numeral.
+  function uniqueName(base, used) {
+    let name = base;
+    if (used.has(name.toLowerCase())) {
+      let found = null;
+      for (let i = 0; i < GREEK.length && !found; i++) { const c = base + ' ' + GREEK[i]; if (!used.has(c.toLowerCase())) found = c; }
+      let n = 2;
+      while (!found) { const c = base + ' ' + n; if (!used.has(c.toLowerCase())) found = c; n++; }
+      name = found;
+    }
+    used.add(name.toLowerCase());
+    return name;
+  }
+
   function generateGalaxy(galaxyRef) {
-    const gId = typeof galaxyRef === 'string' ? (isProceduralGalaxy(galaxyRef) ? galaxyIdFromTravel(galaxyRef) : galaxyRef) : galaxyRef.id;
-    return cached('galaxy:' + gId, function () {
-      const ref = (galaxyRef && typeof galaxyRef === 'object') ? galaxyRef : (findGalaxy(gId) || {});
+    const known = findGalaxy(galaxyRef);
+    if (!known) return null; // unknown / arbitrary galaxy id: reject, generate & cache nothing
+    const gId = known.id;
+    return lruCached(_galLRU, 'galaxy:' + gId, LRU_GALAXIES, function () {
+      const ref = known;
       const gSeed = hashString(_seed + ':galaxy:' + gId, baseSeed());
       const rng = mulberry32(gSeed);
       const type = ref.type || 'spiral';
       const arms = ref.arms || 4;
       const diameterKly = ref.diameterKly || 110;
       const starSystems = [], nebulae = [];
+      const usedNames = new Set();
       for (let i = 0; i < 64; i++) {
         const id = gId + '-S' + String(i + 1).padStart(3, '0');
-        const procName = proceduralName(rng);
+        const procName = uniqueName(safeName(proceduralName(rng), id), usedNames);
         const spec = pickSpectralClass(rng);
         const tempK = Math.round(spec.tempMin + rng() * (spec.tempMax - spec.tempMin));
         const radiusSolar = Number((spec.radiusMin + rng() * (spec.radiusMax - spec.radiusMin)).toFixed(2));
@@ -318,7 +379,7 @@
         const baseAngle = arms > 0 ? (armIdx / arms) * FULL_TURN + radial * 4.4 + (rng() - 0.5) * 0.58 : rng() * FULL_TURN;
         const ySpread = type === 'elliptical' ? 0.45 : (0.14 * (1 - radial * 0.65));
         starSystems.push({
-          id, galaxyId: gId, name: safeName(procName, id),
+          id, galaxyId: gId, name: procName,
           spectralClass: spec.cls, temperatureK: tempK, radiusSolar, color: spec.color, coronaColor: spec.corona,
           planetCount: 3 + Math.floor(rng() * 7),
           hasAsteroidBelt: rng() > 0.25, hasComet: rng() > 0.45,
@@ -342,18 +403,25 @@
 
   /* ── Tier 4 ── */
   function findSystemRef(sId) {
-    const gId = String(sId).split('-S')[0];
-    const g = generateGalaxy(gId);
-    return g.starSystems.find(function (s) { return s.id === sId; }) || null;
+    if (typeof sId !== 'string') return null;
+    const id = sId.toUpperCase();
+    if (!/^C-\d{4}-G\d{2}-S\d{3}$/.test(id)) return null;
+    const g = generateGalaxy(id.split('-S')[0]);
+    if (!g) return null;
+    return g.starSystems.find(function (s) { return s.id === id; }) || null;
   }
   // Luminosity relative to Sol from radius and temperature (Stefan–Boltzmann ratios).
   function luminosityOf(radiusSolar, tempK) { const t = tempK / 5772; return radiusSolar * radiusSolar * t * t * t * t; }
 
   // Ported from Radical Deepscale Visible Universe Engine (hierarchy.js generateStarSystem).
   function generateStarSystem(starRef) {
-    const sId = typeof starRef === 'string' ? starRef : starRef.id;
-    return cached('system:' + sId, function () {
-      const ref = (starRef && typeof starRef === 'object') ? starRef : (findSystemRef(sId) || { id: sId });
+    if (starRef == null) return null;
+    const known = findSystemRef(typeof starRef === 'string' ? starRef : starRef.id);
+    if (!known) return null; // unknown / arbitrary system id: reject, generate & cache nothing
+    const sId = known.id;
+    return lruCached(_sysLRU, 'system:' + sId, LRU_SYSTEMS, function () {
+      // Always use the galaxy's (unique) system record so names match the chart exactly.
+      const ref = known;
       const sSeed = hashString(_seed + ':system:' + sId, baseSeed());
       const rng = mulberry32(sSeed);
       const spec = SPECTRAL_CLASSES.find(function (s) { return s.cls === ref.spectralClass; }) || pickSpectralClass(rng);
@@ -469,14 +537,19 @@
     const m = s.match(/^(.*-S\d+)-P\d+/);
     if (!m) return null;
     const sys = generateStarSystem(m[1]);
+    if (!sys) return null;
     const pid = s.replace(/-M\d+$/, '');
     return sys.planets.find(function (p) { return p.id === pid; }) || null;
   }
   // Ported from Radical Deepscale Visible Universe Engine (hierarchy.js generateWorldDetail + authoring.js habitable tables).
   function generateWorldProfile(planetRef) {
+    if (planetRef == null) return null;
     const wId = typeof planetRef === 'string' ? planetRef : planetRef.id;
-    return cached('world:' + wId, function () {
-      const ref = (planetRef && typeof planetRef === 'object') ? planetRef : (findPlanet(wId) || { id: wId });
+    if (typeof wId !== 'string') return null;
+    const known = findPlanet(wId.toUpperCase());
+    if (!known) return null; // unknown world id: reject
+    return lruCached(_worldLRU, 'world:' + known.id, LRU_WORLDS, function () {
+      const ref = known;
       const wSeed = ref.seed || hashString(_seed + ':world:' + wId, baseSeed());
       const rng = mulberry32(wSeed);
       const worldStyle = WORLD_STYLES.indexOf(ref.worldStyle) >= 0 ? ref.worldStyle : WORLD_STYLES[Math.floor(rng() * WORLD_STYLES.length)];
@@ -544,17 +617,19 @@
       });
     });
   }
-  function getClusterGalaxies(cellId) { return generateQuadrant(cellId).galaxies; }
+  function getClusterGalaxies(cellId) { const q = generateQuadrant(cellId); return q ? q.galaxies : []; }
   // GALAXY_DB-compatible: { id, name, systems:[chart], seededFrom }
   function getGalaxySystems(galaxyId) {
     const g = generateGalaxy(galaxyId);
-    return cached('chart:' + g.id, function () {
+    if (!g) return null;
+    return lruCached(_chartLRU, 'chart:' + g.id, LRU_GALAXIES, function () {
       return { id: g.travelId, name: g.name, systems: g.starSystems.map(function (s) { return toChart(generateStarSystem(s), g.travelId); }), seededFrom: _seed, vu: true };
     });
   }
   function getSystemDef(systemId) { return generateStarSystem(systemId); }
   function findSystemByName(galaxyId, name) {
     const g = getGalaxySystems(galaxyId);
+    if (!g) return null;
     return g.systems.find(function (s) { return s.name === name; }) || null;
   }
   function galaxyName(galaxyId) {
@@ -602,7 +677,9 @@
         const d = Math.hypot(x, y, z);
         if (d < 120000) { const k = 120000 / Math.max(d, 1); x *= k; y *= k; z *= k; if (d < 1) { x = 120000; } }
         const type = g.type === 'elliptical' ? 'elliptical' : g.type === 'irregular' ? 'irregular' : 'spiral';
-        out.push({ id: g.travelId, name: g.name, clusterId: clusters[c].id, clusterName: clusters[c].name, x, y, z, r: 700 + g.diameterKly * 6, type, arms: g.arms || 2, tilt: g.tilt[0], dist: 'Deep field · ' + clusters[c].name });
+        const hex = type === 'elliptical' ? (g.coreColor || '#ffe6c0') : type === 'irregular' ? (g.armColor || '#c8d4ff') : (g.armColor || '#9fb6ff');
+        const col = parseInt(String(hex).replace('#', ''), 16);
+        out.push({ id: g.travelId, name: g.name, clusterId: clusters[c].id, clusterName: clusters[c].name, x, y, z, r: 700 + g.diameterKly * 6, type, arms: g.arms || 2, tilt: g.tilt[0], c: Number.isFinite(col) ? col : 0x9fb6ff, dist: 'Deep field · ' + clusters[c].name });
       }
       return out;
     });
@@ -612,7 +689,7 @@
     FULL_TURN, radicalCircumference, HABITABLE_ATMOSPHERE_COMPOSITION, WORLD_STYLES, SPECTRAL_CLASSES, STYLE_PALETTES,
     DEFAULT_SEED, setSeed, getSeed: function () { return _seed; },
     generateUniverseOverview, generateQuadrant, generateGalaxy, generateStarSystem, generateWorldProfile,
-    getClusterCatalog, getClusterGalaxies, getGalaxySystems, getSystemDef, getHabitableWorlds, getMapGalaxies,
+    getClusterCatalog, getClusterGalaxies, getGalaxySystems, getSystemDef, getHabitableWorlds, getMapGalaxies, cacheStats,
     findSystemByName, galaxyName, isProceduralGalaxy, isCanonicalSystem
   };
   root.DMUniverse = API;

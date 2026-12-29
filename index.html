@@ -15466,7 +15466,7 @@ function hashStr(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt
 
 function getGalaxySystems(galaxyId,galaxyName,count){
   // (Cosmos Slice 3) procedural Visible Universe galaxies ("vu-…") come from DMUniverse — deterministic, never written to GALAXY_DB / saves.
-  try{ if(window.DMUniverse&&DMUniverse.isProceduralGalaxy(galaxyId)) return DMUniverse.getGalaxySystems(galaxyId); }catch(e){}
+  try{ if(window.DMUniverse&&DMUniverse.isProceduralGalaxy(galaxyId)) return DMUniverse.getGalaxySystems(galaxyId)||{id:galaxyId,name:galaxyName||galaxyId,systems:[]}; }catch(e){}
   const g=_getGalaxySystemsBase(galaxyId,galaxyName,count);
   if(galaxyId==='lumenreach'){ const a=_ah(); if(a) a.patch(g); }   // Ariel's home galaxy: slot 0 is the fixed Veyra binary
   return g;

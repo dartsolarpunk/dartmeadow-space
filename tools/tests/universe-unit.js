@@ -167,7 +167,7 @@ check(!U.isProceduralGalaxy('milkyway') && !U.isProceduralGalaxy('lumenreach') &
 
 // 8. index.html wiring
 const html = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8');
-check(html.includes('<script src="ui/dm-universe.js"><\/script>'), 'index.html includes dm-universe.js');
+check(/<script src="ui\/dm-universe\.js(?:\?v=\d+)?"><\/script>/.test(html), 'index.html includes dm-universe.js (stamp-ready ?v=NNN)');
 check(/DMUniverse\.isProceduralGalaxy\(galaxyId\)\) return DMUniverse\.getGalaxySystems\(galaxyId\)/.test(html), 'getGalaxySystems routes vu- ids');
 check(html.includes('_ttUniverseRoots(cur)'), 'travel tree lists procedural clusters');
 check(html.includes('DMUniverse.getMapGalaxies(16)'), 'galaxy map shows procedural galaxies');
@@ -176,6 +176,75 @@ check(!/THREE\.LineLoop/.test(html) && !/THREE\.LineLoop/.test(src), 'zero THREE
 check(!/Pilot/.test(src), 'no "Pilot"');
 const sw = fs.readFileSync(path.join(__dirname, '../../sw.js'), 'utf8');
 check(/CACHE_NAME\s*=\s*'dartmeadow-engine-v39\d'/.test(sw), 'sw.js present');
+
+// 9. Unique system names within every galaxy of every cluster
+{
+  let galaxies = 0, systems = 0, dups = 0;
+  U.getClusterCatalog().forEach(cl => {
+    U.getClusterGalaxies(cl.cellId).forEach(g => {
+      galaxies++;
+      const gal = U.generateGalaxy(g.travelId);
+      const charts = U.getGalaxySystems(g.travelId);
+      const seen = new Set(), seenChart = new Set();
+      gal.starSystems.forEach((s, i) => {
+        systems++;
+        const k = s.name.toLowerCase();
+        if (seen.has(k)) dups++;
+        seen.add(k);
+        const ck = charts.systems[i].name.toLowerCase();
+        if (seenChart.has(ck)) dups++;
+        seenChart.add(ck);
+        if (charts.systems[i].name !== s.name) dups++;
+        if (U.getSystemDef(s.id).name !== s.name) dups++;
+      });
+      check(seen.size === gal.starSystems.length && seenChart.size === charts.systems.length, 'unique system names in ' + g.id);
+    });
+  });
+  check(galaxies > 500 && dups === 0, 'system names unique per galaxy across ' + galaxies + ' galaxies / ' + systems + ' systems (dups ' + dups + ')');
+  // save-restore lookup by name resolves to exactly one system
+  const g0 = U.getClusterGalaxies(U.getClusterCatalog()[0].cellId)[0];
+  const ch0 = U.getGalaxySystems(g0.travelId);
+  ch0.systems.forEach(c => check(ch0.systems.filter(x => x.name === c.name).length === 1 && U.findSystemByName(g0.travelId, c.name) === c, 'name lookup unique ' + c.name));
+}
+
+// 10. Unknown / arbitrary procedural IDs are rejected without generating or caching
+{
+  const before = JSON.stringify(U.cacheStats());
+  const bad = ['vu-nope', 'vu-c-9999-g01', 'vu-c-0008-g99', 'vu-', 'vu-c-0008', 'C-0008-G00', 'milkyway', ''];
+  bad.forEach(id => {
+    check(U.generateGalaxy(id) === null, 'unknown galaxy rejected ' + id);
+    check(U.getGalaxySystems(id) === null, 'unknown galaxy chart rejected ' + id);
+    check(U.findSystemByName(id, 'x') === null, 'unknown galaxy name lookup rejected ' + id);
+  });
+  check(U.generateGalaxy(null) === null && U.generateGalaxy({}) === null, 'null/object galaxy rejected');
+  ['C-0008-G01-S999', 'C-0008-G01-S000', 'abc', 'vu-c-0008-g01', 'C-9999-G01-S001'].forEach(id => check(U.generateStarSystem(id) === null && U.getSystemDef(id) === null, 'unknown system rejected ' + id));
+  check(U.generateStarSystem(null) === null, 'null system rejected');
+  ['C-9999', 'bogus', 'C-0008-G01', ''].forEach(id => check(U.generateQuadrant(id) === null && U.getClusterGalaxies(id).length === 0, 'unknown cell rejected ' + id));
+  check(U.generateQuadrant(null) === null, 'null cell rejected');
+  ['C-0008-G01-S001-P99', 'nope', 'C-0008-G01-S999-P1'].forEach(id => check(U.generateWorldProfile(id) === null, 'unknown world rejected ' + id));
+  check(JSON.stringify(U.cacheStats()) === before, 'unknown IDs do not grow any cache');
+}
+
+// 11. Bounded LRU caches
+{
+  const ids = [];
+  U.getClusterCatalog().forEach(cl => U.getClusterGalaxies(cl.cellId).forEach(g => ids.push(g.travelId)));
+  ids.slice(0, 40).forEach(id => { U.generateGalaxy(id); U.getGalaxySystems(id); });
+  let st = U.cacheStats();
+  check(st.galaxies <= 16 && st.charts <= 16, 'galaxy/chart LRU bounded after 40 galaxies (' + st.galaxies + '/' + st.charts + ')');
+  ids.slice(0, 40).forEach(id => U.getGalaxySystems(id).systems.forEach(c => U.getSystemDef(c.vuId)));
+  st = U.cacheStats();
+  check(st.systems <= 64, 'system LRU bounded (' + st.systems + ')');
+  check(st.worlds <= 64, 'world LRU bounded (' + st.worlds + ')');
+  // eviction keeps results deterministic
+  const first = ids[0];
+  const a1 = strip(U.getGalaxySystems(first));
+  ids.slice(0, 40).forEach(id => U.getGalaxySystems(id));
+  check(strip(U.getGalaxySystems(first)) === a1, 'evicted galaxy regenerates identically');
+}
+
+// 12. Map galaxy colors
+U.getMapGalaxies(16).forEach(m => check(Number.isInteger(m.c) && m.c > 0, 'map galaxy has color ' + m.id));
 
 console.log((fail ? 'FAILED ' : '') + 'universe-unit: ' + ok + ' OK, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
