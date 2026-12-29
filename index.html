@@ -6896,8 +6896,36 @@ async function initFlightScene(){
   flightRenderer.shadowMap.enabled=!!GFX.shadows;      // switched live by applyGraphicsLive
   flightRenderer.shadowMap.type=THREE.PCFSoftShadowMap;
 
+  const _flEnv={indoor:false,facility:false,day:1,storm:0,rain:0,underwaterDepth:0,agl:0,nearCaster:false};
+  function _dmFlashEnv(){
+    const shipOn=typeof SHIP_WALK!=='undefined'&&SHIP_WALK.active;
+    const btIn=!!(window.BTI&&BTI.vol&&BTI._depth>0.02);
+    const ucIn=!!(window.DMUndercliff&&DMUndercliff.isInside&&DMUndercliff.isInside());
+    const mnIn=!!(window.DMMansionInt&&DMMansionInt.isInside&&DMMansionInt.isInside());
+    const mfIn=!!(window.DMMarsFacility&&DMMarsFacility.status&&DMMarsFacility.status().inside);
+    _flEnv.indoor=btIn||ucIn||mnIn||mfIn;
+    _flEnv.facility=shipOn||_flEnv.indoor;
+    _flEnv.day=(typeof TERRAIN!=='undefined'&&TERRAIN&&TERRAIN.sky&&isFinite(TERRAIN.sky.day))?TERRAIN.sky.day:1;
+    const ws=window.DMWeather&&DMWeather.S;
+    _flEnv.storm=ws&&isFinite(ws.storm)?ws.storm:0;
+    _flEnv.rain=ws&&isFinite(ws.rain)?ws.rain:0;
+    let uw=0;
+    try{ if(PW&&PW.active&&PW.mode!=='space'&&window.JOTS_WATER&&typeof window.JOTS_WATER.immersionDepth==='function'){ const cp=PW._camFlat?PW._camFlat.p:(PW.camera&&PW.camera.position); if(cp) uw=window.JOTS_WATER.immersionDepth(cp)||0; } }catch(e){}
+    _flEnv.underwaterDepth=uw;
+    let agl=0;
+    try{ if(PW&&PW.active&&PW.mode==='fly'&&typeof atmoState!=='undefined'&&atmoState&&atmoState.pos&&typeof _surfHeight==='function'){ const gh=_surfHeight(atmoState.pos.x,atmoState.pos.z); if(isFinite(gh)) agl=Math.max(0,atmoState.pos.y-gh); } }catch(e){}
+    _flEnv.agl=agl;
+    let nearC=shipOn;
+    if(!nearC&&typeof BIRD_TEMPLE!=='undefined'&&BIRD_TEMPLE&&BIRD_TEMPLE.group&&BIRD_TEMPLE.spawned&&boardFlight){
+      const e=BIRD_TEMPLE.group.matrixWorld.elements, dx=e[12]-boardFlight.position.x, dy=e[13]-boardFlight.position.y, dz=e[14]-boardFlight.position.z;
+      const r=(BIRD_TEMPLE.radius||25)*3.5;
+      nearC=(dx*dx+dy*dy+dz*dz)<r*r;
+    }
+    _flEnv.nearCaster=nearC;
+    return _flEnv;
+  }
   flightScene=new THREE.Scene();
-  try{ if(window.DMFlash){ DMFlash.hooks.gfx=()=>GFX; DMFlash.hooks.depthOK=_viewportDepthOK; DMFlash.hooks.logDepth=()=>!!(flightRenderer&&flightRenderer.logarithmicDepthBuffer); DMFlash.hooks.cam=()=>(PW.active&&PW.mode&&PW.camera)?PW.camera:flightCamera; DMFlash.adoptScene(flightScene); } }catch(e){}   // the glasses flashlight's beam (intensity 0), in the fixed light set before the first compile: switching it on never recompiles
+  try{ if(window.DMFlash){ DMFlash.hooks.gfx=()=>GFX; DMFlash.hooks.depthOK=_viewportDepthOK; DMFlash.hooks.logDepth=()=>!!(flightRenderer&&flightRenderer.logarithmicDepthBuffer); DMFlash.hooks.cam=()=>(PW.active&&PW.mode&&PW.camera)?PW.camera:flightCamera; DMFlash.hooks.env=_dmFlashEnv; DMFlash.adoptScene(flightScene); } }catch(e){}   // the glasses flashlight's beam (intensity 0), in the fixed light set before the first compile: switching it on never recompiles
   try{ if(window.DMSunFar) DMSunFar.hooks.skip=(a)=>(typeof CHAR!=='undefined'&&CHAR&&a===CHAR.root)||(typeof PW!=='undefined'&&PW&&a===PW.board); }catch(e){}   // (t1537) moving casters stay out of the slow far layer
   try{ if(window.DMSunFar) DMSunFar.hooks.bend=()=>{ try{ return PWF; }catch(e){ return null; } }; }catch(e){}   // (t1537b) the planet frame (focus, 1/R): far-map receivers are put back in the pass's frame
 
@@ -10794,21 +10822,23 @@ function updateShipWalk(dt){
   if(SHIP_WALK._jumpQueued&&SHIP_WALK.grounded&&!SHIP_WALK.climb){SHIP_WALK.velY=JUMP_VEL;SHIP_WALK.grounded=false;}
   SHIP_WALK._jumpQueued=false;
 
-  const feet=bt.group.localToWorld(SHIP_WALK.localPos.clone());
+  // (Wave 3) Pre-allocated scratch pool for updateShipWalk (zero per-frame Vector3 allocations)
+  const _swS=SHIP_WALK._sc||(SHIP_WALK._sc={v0:new THREE.Vector3(),v1:new THREE.Vector3(),v2:new THREE.Vector3(),v3:new THREE.Vector3(),v4:new THREE.Vector3(),v5:new THREE.Vector3(),v6:new THREE.Vector3(),v7:new THREE.Vector3(),q0:new THREE.Quaternion(),mv:{x:0,z:0}});
+  const feet=bt.group.localToWorld(_swS.v0.copy(SHIP_WALK.localPos));
   // ── Climb in progress: up the ledge, then onto it (her climb clip).
   if(SHIP_WALK.climb){
     const c=SHIP_WALK.climb;c.t+=dt;
     const k=Math.min(1,c.t/c.dur), up=Math.min(1,k/0.7), fw=Math.max(0,(k-0.55)/0.45);
-    const p=new THREE.Vector3(c.from.x+(c.to.x-c.from.x)*fw, c.from.y+(c.to.y-c.from.y)*up, c.from.z+(c.to.z-c.from.z)*fw);
+    const p=_swS.v1.set(c.from.x+(c.to.x-c.from.x)*fw, c.from.y+(c.to.y-c.from.y)*up, c.from.z+(c.to.z-c.from.z)*fw);
     SHIP_WALK.localPos.copy(bt.group.worldToLocal(p));
     if(k>=1){SHIP_WALK.climb=null;SHIP_WALK.grounded=true;SHIP_WALK.velY=0;}
   } else {
-    let mv={x:worldDir.x*speed*dt, z:worldDir.z*speed*dt};
+    let mv=_swS.mv; mv.x=worldDir.x*speed*dt; mv.z=worldDir.z*speed*dt;
     if(moving){
       // A ledge too tall to step but low enough to pull up onto → climb it.
       // v92: no ledge climbs indoors or on the stairs (rails / walls are not ledges), and never
       // through a wall: the climb used to carry her 0.16 ahead with no wall check.
-      if(SHIP_WALK.grounded&&!_shipIndoors()&&!_shipInStairs(feet)&&_shipCamClear(new THREE.Vector3(feet.x,feet.y+STEP_MAX+0.03,feet.z),new THREE.Vector3(worldDir.x,0,worldDir.z),0.16+SHIP_R)>=0.16+SHIP_R){
+      if(SHIP_WALK.grounded&&!_shipIndoors()&&!_shipInStairs(feet)&&_shipCamClear(_swS.v1.set(feet.x,feet.y+STEP_MAX+0.03,feet.z),_swS.v2.set(worldDir.x,0,worldDir.z),0.16+SHIP_R)>=0.16+SHIP_R){
         const ax=feet.x+worldDir.x*0.16, az=feet.z+worldDir.z*0.16;
         const gy=_shipGroundHeight(ax,az,feet.y+CLIMB_MAX+0.02);
         if(gy!==null&&gy-feet.y>STEP_MAX&&gy-feet.y<=CLIMB_MAX){
@@ -10821,16 +10851,16 @@ function updateShipWalk(dt){
       }
       if(!SHIP_WALK.climb)mv=_shipWallResolve(feet,mv,STEP_MAX);
       SHIP_WALK.faceYaw=Math.atan2(worldDir.x,worldDir.z);
-    } else mv={x:0,z:0};
+    } else { mv.x=0; mv.z=0; }
     if(!SHIP_WALK.climb){
       // v92: narrow cracks in the hull (the altar / obelisk slit) are walled off — she slides
       // along their edge instead of dropping in (try the full move, then each axis alone).
       if(mv.x||mv.z){
         const refY=SHIP_WALK.grounded?feet.y:(bt._lastDeckY??feet.y);
         if(_shipIsCrack(feet.x+mv.x,feet.z+mv.z,refY)){
-          if(!_shipIsCrack(feet.x+mv.x,feet.z,refY))mv={x:mv.x,z:0};
-          else if(!_shipIsCrack(feet.x,feet.z+mv.z,refY))mv={x:0,z:mv.z};
-          else mv={x:0,z:0};
+          if(!_shipIsCrack(feet.x+mv.x,feet.z,refY)) mv.z=0;
+          else if(!_shipIsCrack(feet.x,feet.z+mv.z,refY)) mv.x=0;
+          else { mv.x=0; mv.z=0; }
         }
       }
       if(SHIP_WALK.grounded){
@@ -10838,11 +10868,11 @@ function updateShipWalk(dt){
         const gy=_shipGroundHeight(tx,tz,feet.y+STEP_MAX+0.02);
         // v92: a real drop (off a ledge / down the open hatch) is a fall with her jump/fall clip and a
         // landing, not a rigid snap down; small steps and the stair ramp still follow the floor.
-        if(gy!==null&&feet.y-gy>STEP_MAX*1.6&&!_shipInStairs(feet)){SHIP_WALK.localPos.copy(bt.group.worldToLocal(new THREE.Vector3(tx,feet.y,tz)));SHIP_WALK.grounded=false;SHIP_WALK.velY=Math.min(SHIP_WALK.velY,0);}
-        else if(gy!==null){ if(gy-feet.y<=STEP_MAX)SHIP_WALK.localPos.copy(bt.group.worldToLocal(new THREE.Vector3(tx,gy,tz))); }
-        else{SHIP_WALK.localPos.copy(bt.group.worldToLocal(new THREE.Vector3(tx,feet.y,tz)));SHIP_WALK.grounded=false;}
+        if(gy!==null&&feet.y-gy>STEP_MAX*1.6&&!_shipInStairs(feet)){SHIP_WALK.localPos.copy(bt.group.worldToLocal(_swS.v1.set(tx,feet.y,tz)));SHIP_WALK.grounded=false;SHIP_WALK.velY=Math.min(SHIP_WALK.velY,0);}
+        else if(gy!==null){ if(gy-feet.y<=STEP_MAX)SHIP_WALK.localPos.copy(bt.group.worldToLocal(_swS.v1.set(tx,gy,tz))); }
+        else{SHIP_WALK.localPos.copy(bt.group.worldToLocal(_swS.v1.set(tx,feet.y,tz)));SHIP_WALK.grounded=false;}
       }else{
-        SHIP_WALK.localPos.copy(bt.group.worldToLocal(new THREE.Vector3(feet.x+mv.x,feet.y,feet.z+mv.z)));
+        SHIP_WALK.localPos.copy(bt.group.worldToLocal(_swS.v1.set(feet.x+mv.x,feet.y,feet.z+mv.z)));
       }
       // v95 VACUUM: off the edge of the temple she does not fall — she floats away in zero-g with
       // the momentum she left with, and after a moment the skyboard flies up under her feet.
@@ -10850,19 +10880,19 @@ function updateShipWalk(dt){
       else {
       // Gravity / landing on the nearest surface under her knees.
       SHIP_WALK.velY-=GRAVITY*dt;
-      const pre=bt.group.localToWorld(SHIP_WALK.localPos.clone());
+      const pre=bt.group.localToWorld(_swS.v1.copy(SHIP_WALK.localPos));
       const newFeet=pre.y+SHIP_WALK.velY*dt;
       const gh=_shipGroundHeight(pre.x,pre.z,Math.max(newFeet,pre.y)+STEP_MAX*0.5);
       if(gh!==null&&newFeet<=gh+0.002){
-        SHIP_WALK.localPos.copy(bt.group.worldToLocal(new THREE.Vector3(pre.x,gh,pre.z)));
+        SHIP_WALK.localPos.copy(bt.group.worldToLocal(_swS.v2.set(pre.x,gh,pre.z)));
         if(!SHIP_WALK.grounded&&SHIP_WALK.velY<-1.2)SHIP_WALK.landT=0.32;   // v92: a real landing: brief knees-bent settle
         SHIP_WALK.velY=0;SHIP_WALK.grounded=true;bt._lastDeckY=gh;
       }else{
-        SHIP_WALK.localPos.copy(bt.group.worldToLocal(new THREE.Vector3(pre.x,newFeet,pre.z)));
+        SHIP_WALK.localPos.copy(bt.group.worldToLocal(_swS.v2.set(pre.x,newFeet,pre.z)));
         SHIP_WALK.grounded=false;
         if(gh===null&&newFeet<(bt._lastDeckY??newFeet)-8){   // fell off the hull: back to the deck
-          const back=bt.group.localToWorld(new THREE.Vector3(0,0,0));const gy=_shipGroundHeight(back.x,back.z,back.y,true);
-          if(gy!==null){SHIP_WALK.localPos.copy(bt.group.worldToLocal(new THREE.Vector3(back.x,gy,back.z)));SHIP_WALK.velY=0;}
+          const back=bt.group.localToWorld(_swS.v3.set(0,0,0));const gy=_shipGroundHeight(back.x,back.z,back.y,true);
+          if(gy!==null){SHIP_WALK.localPos.copy(bt.group.worldToLocal(_swS.v2.set(back.x,gy,back.z)));SHIP_WALK.velY=0;}
         }
         // nothing under her at all (walked / jumped off the hull): start the zero-g drift
         if(gh===null&&!SHIP_WALK.climb&&(SHIP_WALK._walkT||0)>1.0&&SHIP_WALK.charOn&&!SHIP_WALK.charPending) _shipDriftStart(dt);
@@ -10874,8 +10904,8 @@ function updateShipWalk(dt){
   SHIP_WALK._walkT=(SHIP_WALK._walkT||0)+dt;
   if(SHIP_WALK._prevL){ const iv=1/Math.max(dt,1e-3); (SHIP_WALK._vL||(SHIP_WALK._vL=new THREE.Vector3())).subVectors(SHIP_WALK.localPos,SHIP_WALK._prevL).multiplyScalar(iv); }
   (SHIP_WALK._prevL||(SHIP_WALK._prevL=new THREE.Vector3())).copy(SHIP_WALK.localPos);
-  const F=bt.group.localToWorld(SHIP_WALK.localPos.clone());
-  SHIP_WALK._F=F.clone();   // where the deck had her this step (see _shipWalkCarry)
+  const F=bt.group.localToWorld(_swS.v0.copy(SHIP_WALK.localPos));
+  (SHIP_WALK._F||(SHIP_WALK._F=new THREE.Vector3())).copy(F);   // where the deck had her this step (see _shipWalkCarry)
   // She loaded after landing, or something else took her: stand her on the deck.
   if(CHAR.loaded&&CHAR.root&&!SHIP_WALK.charPending&&!CHAR._transitioning&&(!SHIP_WALK.charOn||CHAR.mounted||CHAR.root.parent!==flightScene)){
     SHIP_WALK.charOn=_shipCharOn(F);
@@ -10901,9 +10931,9 @@ function updateShipWalk(dt){
   // head to the camera pulls it in front of any wall / hull it would clip.
   // First person (👁 / V, as on planet surfaces): her eyes, body hidden.
   const indoor=_shipIndoors(), fp=!!SHIP_WALK.fp&&SHIP_WALK.charOn;
-  const head=new THREE.Vector3(F.x,F.y+SHIP_CHAR_H*0.85,F.z);
+  const head=_swS.v1.set(F.x,F.y+SHIP_CHAR_H*0.85,F.z);
   const dist=SHIP_WALK.charOn?(indoor?0.62:1.45):0.001, lift=SHIP_WALK.charOn?(indoor?0.12:0.35):0;
-  const back=new THREE.Vector3(Math.sin(camYawW)*Math.cos(SHIP_WALK.pitch),Math.sin(SHIP_WALK.pitch)+lift,Math.cos(camYawW)*Math.cos(SHIP_WALK.pitch)).normalize();
+  const back=_swS.v2.set(Math.sin(camYawW)*Math.cos(SHIP_WALK.pitch),Math.sin(SHIP_WALK.pitch)+lift,Math.cos(camYawW)*Math.cos(SHIP_WALK.pitch)).normalize();
   const _nearWant=(indoor||fp)?0.008:0.1;
   // v94: every walk camera is level with the deck: up = the ship's local up (never the space-flight
   // frame's rolled up, which tilted the view on the deck and hard right indoors).
@@ -10912,25 +10942,24 @@ function updateShipWalk(dt){
   _shipIndoorHair(indoor,dt);
   if(Math.abs(flightCamera.near-_nearWant)>1e-6){ flightCamera.near=_nearWant; flightCamera.updateProjectionMatrix(); SHIP_WALK._nearSet=true; }
   if(fp){
-    const eye=new THREE.Vector3(F.x+Math.sin(SHIP_WALK.faceYaw)*0.03,F.y+SHIP_CHAR_H*0.93,F.z+Math.cos(SHIP_WALK.faceYaw)*0.03);
-    flightCamera.position.copy(eye);
+    flightCamera.position.set(F.x+Math.sin(SHIP_WALK.faceYaw)*0.03,F.y+SHIP_CHAR_H*0.93,F.z+Math.cos(SHIP_WALK.faceYaw)*0.03);
     // her eyes: same look sense as the 3rd-person camera (stick up = look up), in the ship's frame
     _shipCamEuler(flightCamera,-SHIP_WALK.pitch,SHIP_WALK.yaw,_shipQ);
     SHIP_WALK.camLocal=null;
   } else if(SHIP_WALK.charOn){
-    const want=head.clone().addScaledVector(back,dist);
-    const wantL=bt.group.worldToLocal(want.clone());
+    const want=_swS.v3.copy(head).addScaledVector(back,dist);
+    const wantL=bt.group.worldToLocal(_swS.v4.copy(want));
     if(!SHIP_WALK.camLocal||SHIP_WALK._camIndoor!==indoor&&!SHIP_WALK.camLocal) SHIP_WALK.camLocal=wantL.clone();
     const rate=indoor?16:9;
     SHIP_WALK.camLocal.lerp(wantL,1-Math.exp(-rate*dt));
     SHIP_WALK._camIndoor=indoor;
-    const cp=bt.group.localToWorld(SHIP_WALK.camLocal.clone());
+    const cp=bt.group.localToWorld(_swS.v5.copy(SHIP_WALK.camLocal));
     // never trail further than the wanted distance (stairs / corners)
-    let dir=cp.clone().sub(head); let d=dir.length();
+    const dir=_swS.v6.copy(cp).sub(head); let d=dir.length();
     if(d<1e-5){ dir.copy(back); d=dist; } else dir.divideScalar(d);
     d=Math.min(d,dist*1.15);
     const hd=_shipCamClear(head,dir,d+0.04);
-    if(hd<d+0.04){ d=Math.max(0.06,hd-0.05); SHIP_WALK.camLocal.copy(bt.group.worldToLocal(head.clone().addScaledVector(dir,d))); }
+    if(hd<d+0.04){ d=Math.max(0.06,hd-0.05); SHIP_WALK.camLocal.copy(bt.group.worldToLocal(_swS.v7.copy(head).addScaledVector(dir,d))); }
     flightCamera.position.copy(head).addScaledVector(dir,d);
     flightCamera.lookAt(head);
   } else {
@@ -10939,10 +10968,10 @@ function updateShipWalk(dt){
   }
   if(SHIP_WALK._blend){   // v95: landing → walk camera, one continuous move
     const B=SHIP_WALK._blend; B.t+=dt; const k=Math.min(1,B.t/B.dur), e=k*k*(3-2*k);
-    const p0=bt.group.localToWorld(B.pL.clone());
-    flightCamera.position.lerpVectors(p0,flightCamera.position.clone(),e);
-    flightCamera.quaternion.slerpQuaternions(B.q,flightCamera.quaternion.clone(),e);
-    flightCamera.updateMatrixWorld(true);
+    const p0=bt.group.localToWorld(_swS.v3.copy(B.pL));
+    flightCamera.position.lerpVectors(p0,_swS.v4.copy(flightCamera.position),e);
+    flightCamera.quaternion.slerpQuaternions(B.q,_swS.q0.copy(flightCamera.quaternion),e);
+    flightCamera.updateWorldMatrix(false,false);
     if(k>=1) SHIP_WALK._blend=null;
   }
   if(SHIP_WALK.charOn&&CHAR.root){ const hide=fp; if(CHAR.root.visible===hide) CHAR.root.visible=!hide; SHIP_WALK._fpHidden=hide; }
@@ -10979,13 +11008,14 @@ function updateShipWalk(dt){
 // later in the loop). Carry her, the board and the camera along by exactly
 // what the deck under her moved, so all three stay locked to the deck's
 // frame instead of trailing it by a frame.
+let _swCarryV=null;
 function _shipWalkCarry(){
   const bt=BIRD_TEMPLE, F0=SHIP_WALK._F; if(!bt.group||!F0)return;
-  const F=bt.group.localToWorld(SHIP_WALK.localPos.clone()), dx=F.x-F0.x, dy=F.y-F0.y, dz=F.z-F0.z;
+  const F=bt.group.localToWorld((_swCarryV||(_swCarryV=new THREE.Vector3())).copy(SHIP_WALK.localPos)), dx=F.x-F0.x, dy=F.y-F0.y, dz=F.z-F0.z;
   if(!dx&&!dy&&!dz)return;
-  if(SHIP_WALK.charOn&&CHAR.root&&CHAR.root.parent===flightScene){CHAR.root.position.x+=dx;CHAR.root.position.y+=dy;CHAR.root.position.z+=dz;}
-  if(boardFlight&&!_bcParkedWorld()){boardFlight.position.x+=dx;boardFlight.position.y+=dy;boardFlight.position.z+=dz;}   // a board parked in the world stays there
-  if(flightCamera){flightCamera.position.x+=dx;flightCamera.position.y+=dy;flightCamera.position.z+=dz;flightCamera.updateMatrixWorld(true);}
+  if(SHIP_WALK.charOn&&CHAR.root&&CHAR.root.parent===flightScene){CHAR.root.position.x+=dx;CHAR.root.position.y+=dy;CHAR.root.position.z+=dz;CHAR.root.updateWorldMatrix(false,false);}
+  if(boardFlight&&!_bcParkedWorld()){boardFlight.position.x+=dx;boardFlight.position.y+=dy;boardFlight.position.z+=dz;boardFlight.updateWorldMatrix(false,false);}   // a board parked in the world stays there
+  if(flightCamera){flightCamera.position.x+=dx;flightCamera.position.y+=dy;flightCamera.position.z+=dz;flightCamera.updateWorldMatrix(false,false);}
   F0.copy(F);
 }
 function _btPlayChime(){
@@ -20295,7 +20325,7 @@ function _pwFrame(dt){
     if(mode==='fly'){
       try{ if(fl) _simRun(updateAtmoFlight,'fly'); else updateAtmoFlight(dt); }catch(e){ _animLoopWarn('atmoFlight',e); }
       if(PW.mode!=='fly'){ _pwFrame(0); return; }   // handed over to open space this frame
-      try{ if(atmoBoard&&atmoState){ const s=atmoState; updateBoardWake(atmoBoard,PW.scene,dt,Math.min(1.2,atmoMach/0.6),new THREE.Vector3(-Math.sin(s.yaw)*Math.cos(s.pitch),Math.sin(s.pitch),-Math.cos(s.yaw)*Math.cos(s.pitch))); } }catch(e){ _animLoopWarn('boardWake',e); }
+      try{ if(atmoBoard&&atmoState){ const s=atmoState, cp=Math.cos(s.pitch); updateBoardWake(atmoBoard,PW.scene,dt,Math.min(1.2,atmoMach/0.6),(PW._wakeDir||(PW._wakeDir=new THREE.Vector3())).set(-Math.sin(s.yaw)*cp,Math.sin(s.pitch),-Math.cos(s.yaw)*cp)); } }catch(e){ _animLoopWarn('boardWake',e); }
     } else {
       const _us=performance.now(); try{ if(fl) _simRun(_simWalk,'walk'); else _simWalk(dt); }catch(e){ _animLoopWarn('updateSurface',e); } DMFT.add('updateSurface',performance.now()-_us);
     }
@@ -21555,8 +21585,8 @@ function _spaceApTick(sp,manualLook,throttling){
   if(manualLook) SPACE_AP.dir.copy(spForward(sp));
   if(throttling){ SPACE_AP.spd=Math.max(0.02,sp.vel.length()); return false; }
   const P=sp.pos, D=SPACE_AP.dir, spd=SPACE_AP.spd, look=Math.max(spd*360,60);
-  const want=D.clone(); let worst=Infinity;
-  const c=new THREE.Vector3(), q=new THREE.Vector3();
+  const want=(SPACE_AP._want||(SPACE_AP._want=new THREE.Vector3())).copy(D); let worst=Infinity;
+  const c=SPACE_AP._c||(SPACE_AP._c=new THREE.Vector3()), q=SPACE_AP._qV||(SPACE_AP._qV=new THREE.Vector3());
   for(const b of (celestialBodies||[])){
     if(!b||!b.mesh||b.type==='Star') continue;           // stars: fly through them in the bubble, don't swerve away
     const r=b.collisionRadius||b.mcRadius||b.radius||(b.mesh.geometry&&b.mesh.geometry.boundingSphere?b.mesh.geometry.boundingSphere.radius:4);
@@ -21572,7 +21602,8 @@ function _spaceApTick(sp,manualLook,throttling){
   }
   // turn toward it and carry the speed along it
   SPACE_AP._q=SPACE_AP._q||new THREE.Quaternion();
-  if(spAimQuat(sp,P.clone().add(want),SPACE_AP._q)) spQuat(sp).slerp(SPACE_AP._q,0.06).normalize();
+  const aimP=(SPACE_AP._aimP||(SPACE_AP._aimP=new THREE.Vector3())).copy(P).add(want);
+  if(spAimQuat(sp,aimP,SPACE_AP._q)) spQuat(sp).slerp(SPACE_AP._q,0.06).normalize();
   sp.vel.lerp(want.multiplyScalar(spd),0.08);
   return true;
 }
@@ -23325,12 +23356,14 @@ function applySkyboardStance(t){
      neckShare share of the turn taken by the neck (head takes the rest)  */
 const DART_HEAD = window.DART_HEAD = window.DART_HEAD || { on:true, yawBias:0, maxYaw:1.5, neckShare:0.4, pitchBias:0, level:true, pitch:-0.05, standPitch:0.0, maxPitch:0.6, maxRoll:0.7, rollAmount:1.0 };
 let _hfFwd = null, _hfUp = null, _hfMesh = null;
-let _hfQ, _hfQ2, _hfV, _hfM;
-window.__whenThreeReady(function(){ _hfQ = new THREE.Quaternion(); _hfQ2 = new THREE.Quaternion(); _hfV = new THREE.Vector3(); _hfM = new THREE.Matrix4(); });
-function _hfRootQ(bone, out){            // bone rotation expressed under CHAR.root (rotations only, mirror-safe)
-  out.identity(); const chain=[]; let o=bone;
-  while(o && o!==CHAR.root){ chain.push(o); o=o.parent; }
-  for(let i=chain.length-1;i>=0;i--) out.multiply(chain[i].quaternion);
+let _hfQ, _hfQ2, _hfV, _hfM, _hfNose, _hfV2, _hfV3, _hfV4, _hfWu, _hfCr;
+const _hfChain = [];
+window.__whenThreeReady(function(){ _hfQ = new THREE.Quaternion(); _hfQ2 = new THREE.Quaternion(); _hfV = new THREE.Vector3(); _hfM = new THREE.Matrix4(); _hfNose = new THREE.Vector3(); _hfV2 = new THREE.Vector3(); _hfV3 = new THREE.Vector3(); _hfV4 = new THREE.Vector3(); _hfWu = new THREE.Vector3(); _hfCr = new THREE.Vector3(); });
+function _hfRootQ(bone, out){            // bone rotation expressed under CHAR.root (rotations only, mirror-safe, zero-alloc)
+  out.identity(); _hfChain.length = 0; let o = bone;
+  while(o && o!==CHAR.root){ _hfChain.push(o); o=o.parent; }
+  for(let i=_hfChain.length-1;i>=0;i--) out.multiply(_hfChain[i].quaternion);
+  _hfChain.length = 0;
   return out;
 }
 function _hfInit(){
@@ -23414,9 +23447,10 @@ function _applySkyboardHeadOverride1(){
   // direction the board's nose points, expressed in the character's pre-mirror root space
   CHAR.root.updateMatrix();
   _hfM.copy(CHAR.root.matrix).invert();
-  const nose=new THREE.Vector3(_hfFront(),0,0).transformDirection(_hfM);   // board front, in her pre-mirror space
+  const nose=_hfNose.set(_hfFront(),0,0).transformDirection(_hfM);   // board front, in her pre-mirror space (zero-alloc)
   const target=Math.atan2(nose.x,nose.z)+DART_HEAD.yawBias;
-  const wrap=a=>{ while(a>Math.PI)a-=2*Math.PI; while(a<-Math.PI)a+=2*Math.PI; return a; };
+  const _hfHT=window.radicalCircumference?radicalCircumference(1):Math.asin(1)*2, _hfFT=_hfHT*2;
+  const wrap=a=>{ while(a>_hfHT)a-=_hfFT; while(a<-_hfHT)a+=_hfFT; return a; };
   const lim=DART_HEAD.maxYaw;
   let err=wrap(target-_hfYawNow());
   err=Math.max(-lim,Math.min(lim,err));
@@ -23424,19 +23458,19 @@ function _applySkyboardHeadOverride1(){
   _hfYawBone(b.Head, err);
   // level the gaze: if she is looking down/up more than the target pitch, take it out (neck 40% / head 60%)
   if(DART_HEAD.level){
-    _hfRootQ(b.Head,_hfQ); const f=_hfFwd.clone().applyQuaternion(_hfQ);
+    _hfRootQ(b.Head,_hfQ); const f=_hfV2.copy(_hfFwd).applyQuaternion(_hfQ);
     const pitchCur=Math.asin(Math.max(-1,Math.min(1,f.y)));
     let pe=Math.max(-DART_HEAD.maxPitch,Math.min(DART_HEAD.maxPitch,(DART_HEAD.pitch+DART_HEAD.pitchBias)-pitchCur));
     const hl=Math.hypot(f.x,f.z)||1, ax=f.z/hl, az=-f.x/hl;       // horizontal axis perpendicular to facing
     if(b.neck) _hfYawBone(b.neck, -pe*DART_HEAD.neckShare, ax, 0, az);
     _hfYawBone(b.Head, -pe*(b.neck?1-DART_HEAD.neckShare:1), ax, 0, az);
     // un-roll: bring the crown back toward world-up so the face isn't cocked sideways
-    _hfRootQ(b.Head,_hfQ); const f2=_hfFwd.clone().applyQuaternion(_hfQ).normalize(), u=_hfUp.clone().applyQuaternion(_hfQ);
-    const wu=new THREE.Vector3(0,1,0);
+    _hfRootQ(b.Head,_hfQ); const f2=_hfV2.copy(_hfFwd).applyQuaternion(_hfQ).normalize(), u=_hfV3.copy(_hfUp).applyQuaternion(_hfQ);
+    const wu=_hfWu.set(0,1,0);
     u.addScaledVector(f2,-u.dot(f2)); wu.addScaledVector(f2,-wu.dot(f2));
     if(u.lengthSq()>1e-6 && wu.lengthSq()>1e-6){
       u.normalize(); wu.normalize();
-      let re=Math.atan2(f2.dot(new THREE.Vector3().crossVectors(u,wu)), u.dot(wu));
+      let re=Math.atan2(f2.dot(_hfCr.crossVectors(u,wu)), u.dot(wu));
       re=Math.max(-DART_HEAD.maxRoll,Math.min(DART_HEAD.maxRoll,re))*DART_HEAD.rollAmount;
       if(b.neck) _hfYawBone(b.neck, re*DART_HEAD.neckShare, f2.x, f2.y, f2.z);
       _hfYawBone(b.Head, re*(b.neck?1-DART_HEAD.neckShare:1), f2.x, f2.y, f2.z);
@@ -23586,13 +23620,13 @@ function _palmTwist(bones,w){
    (or up) from DART_HEAD.standPitch, take it out, neck/head shared. */
 function _standHeadLevel(){
   const b=CHAR.bones; if(!b.Head) return;
-  const hb=[b.neck,b.Head].filter(Boolean); hb.forEach(_poseBase);
-  try{ _standHeadLevel1(b); } finally { hb.forEach(_poseDone); }
+  if(b.neck) _poseBase(b.neck); _poseBase(b.Head);
+  try{ _standHeadLevel1(b); } finally { if(b.neck) _poseDone(b.neck); _poseDone(b.Head); }
 }
 function _standHeadLevel1(b){
   if(!DART_HEAD.on||!DART_HEAD.level) return;
   if(!_hfFwd || _hfMesh!==CHAR.skinnedMesh){ if(!_hfInit()) return; }
-  _hfRootQ(b.Head,_hfQ); const f=_hfFwd.clone().applyQuaternion(_hfQ);
+  _hfRootQ(b.Head,_hfQ); const f=_hfV4.copy(_hfFwd).applyQuaternion(_hfQ);
   const pitchCur=Math.asin(Math.max(-1,Math.min(1,f.y)));
   const pe=Math.max(-DART_HEAD.maxPitch,Math.min(DART_HEAD.maxPitch,(DART_HEAD.standPitch||0)-pitchCur));
   if(Math.abs(pe)<0.004) return;
@@ -23619,7 +23653,9 @@ function _charPosePost(dt){
   { const a=CHAR.actions&&CHAR.actions.skyboard; _charHandsPost(CHAR.skinnedMesh,bones,CHAR.handGrip,(a&&a.isRunning())?a.getEffectiveWeight():0); }
   const want=(!CHAR.mounted&&DART_PALM.states.includes(CHAR.state))?1:0;
   CHAR._palmW=(CHAR._palmW||0)+(want-(CHAR._palmW||0))*Math.min(1,(dt||0.016)*6);
-  try{ CHAR.root.updateMatrixWorld(true); _palmTwist(bones,CHAR._palmW); }catch(e){}
+  // (Wave 3) Gate full 172-bone updateMatrixWorld(true) so mounted Skyboard flight (terrain/atmosphere/space) skips redundant traversals when palm twist is inactive
+  if(CHAR._palmW>0.001){ try{ CHAR.root.updateMatrixWorld(true); _palmTwist(bones,CHAR._palmW); }catch(e){} }
+  else if(CHAR._palmW>0){ CHAR._palmW=0; try{ _palmTwist(bones,0); }catch(e){} }
   if(!CHAR.mounted&&DART_PALM.states.includes(CHAR.state)) try{ _standHeadLevel(); }catch(e){}   // standing / walking only (not prone, swim, climb, rope, crouch)
   if(CHAR._hairFix) try{ _hairFixPose(dt); CHAR.root.updateMatrixWorld(true); }catch(e){ CHAR._hairFix=null; }
 }
@@ -28257,19 +28293,20 @@ function updateSurface(dt){
     // (v259) the stencil (4 ground-height lookups, each a tessellation / density / mesh query) and the climb probe (7 density samples + 3 ground queries) are only
     // re-evaluated after 80 ms or 0.12 m of travel: a decision about "is this a wall" does not change in a frame, and the answer is held in between.
     const _gm=CHAR._gnMemo, _gmOk=!!_gm&&_sl0-_gm.t<80&&Math.abs(_gm.x-p.pos.x)+Math.abs(_gm.z-p.pos.z)<0.12&&Math.abs(_gm.y-p.pos.y)<0.25&&_gm.gen===PW.gen;
-    if(_gmOk){ groundNormal=(_surfGN||(_surfGN=new THREE.Vector3())).copy(_gm.n); }
+    groundNormal=_surfGN||(_surfGN=new THREE.Vector3());
+    if(_gmOk){ groundNormal.copy(_gm.n); }
     else if(typeof _surfHeight==='function'){
       const e=1.2, X=p.pos.x, Z=p.pos.z, Hs=_surfHeight;
-      groundNormal=new THREE.Vector3(-(Hs(X+e,Z)-Hs(X-e,Z)),2*e,-(Hs(X,Z+e)-Hs(X,Z-e)));
+      groundNormal.set(-(Hs(X+e,Z)-Hs(X-e,Z)),2*e,-(Hs(X,Z+e)-Hs(X,Z-e)));
       if(!isFinite(groundNormal.x+groundNormal.z)) groundNormal.set(0,1,0);
       groundNormal.normalize();
-    } else groundNormal=new THREE.Vector3(0,1,0);
+    } else groundNormal.set(0,1,0);
     const _sl1=performance.now(); DMFT.add('us.s.height',_sl1-_sl0);
     const climbN = _gmOk ? (_gm.c?(_surfCN||(_surfCN=new THREE.Vector3())).copy(_gm.c):null) : ((typeof window._surfClimbNormal==='function') ? window._surfClimbNormal(p.pos.x, p.pos.y, p.pos.z) : null);
     if(!_gmOk){ const m=CHAR._gnMemo||(CHAR._gnMemo={n:new THREE.Vector3(),c:null}); m.t=_sl0; m.x=p.pos.x; m.y=p.pos.y; m.z=p.pos.z; m.gen=PW.gen; m.n.copy(groundNormal); m.c=climbN?(m.c||new THREE.Vector3()).copy(climbN):null; }
     if(climbN) groundNormal = climbN;
     const _sl2=performance.now(); DMFT.add('us.s.climb',_sl2-_sl1);
-    const slopeDeg = THREE.MathUtils.radToDeg(groundNormal.angleTo(new THREE.Vector3(0,1,0)));
+    const slopeDeg = THREE.MathUtils.radToDeg(Math.acos(Math.max(-1,Math.min(1,groundNormal.y))));
     // Stabilizer swim seam: Worlds installs window._surfWaterAt(x,y,z).
     // Console override CHAR._wantSwim still works for testing without water volumes.
     const feetY = supportH; // feet on whatever holds her up (seabed, ground, or floating at the surface)
@@ -28324,8 +28361,8 @@ function _balanceTrim(dt,yaw){
   const b=CHAR.bones; if(!b||!b.Hips) return;
   const head=b.Head||b.Neck||b.Spine02; if(!head) return;
   if(!_btH){ _btH=new THREE.Vector3(); _btT=new THREE.Vector3(); }
-  CHAR.root.updateMatrixWorld(true);
-  b.Hips.getWorldPosition(_btH); head.getWorldPosition(_btT);
+  b.Hips.updateWorldMatrix(true,false); head.updateWorldMatrix(true,false);
+  _btH.setFromMatrixPosition(b.Hips.matrixWorld); _btT.setFromMatrixPosition(head.matrixWorld);
   const v=_btT.sub(_btH); const L=v.length(); if(L<1e-6) return; v.multiplyScalar(1/L);
   const fx=-Math.sin(yaw), fz=-Math.cos(yaw), rx=Math.cos(yaw), rz=-Math.sin(yaw);
   const lf=Math.asin(THREE.MathUtils.clamp(v.x*fx+v.z*fz,-1,1)), ls=Math.asin(THREE.MathUtils.clamp(v.x*rx+v.z*rz,-1,1));
@@ -28363,9 +28400,14 @@ function _cgInit(){
     bound:(o)=>{ const e=CHAR.root.matrixWorld.elements, h=_cgWorldH(); o[0]=e[12]; o[1]=e[13]+h*0.5; o[2]=e[14]; o[3]=h*0.6; return h>0; },
     caps:(o,max,at)=>{ const e=CHAR.root.matrixWorld.elements, h=_cgWorldH(), q=at*7; if(at>=max) return 0;
       o[q]=e[12]; o[q+1]=e[13]+h*0.2; o[q+2]=e[14]; o[q+3]=e[12]; o[q+4]=e[13]+h*0.8; o[q+5]=e[14]; o[q+6]=h*0.11; return 1; } });
-  G.registerMember('board',{ res:()=>{ const b=surfBoard; return b?_lcBoardLen(b)/8:0; },
-    bound:(o)=>{ const b=surfBoard; if(!b||!b.visible||!b.parent) return false; const e=b.matrixWorld.elements; o[0]=e[12]; o[1]=e[13]; o[2]=e[14]; o[3]=_lcBoardLen(b)*0.5; return o[3]>0; },
-    caps:(o,max,at)=>{ const b=surfBoard; if(!b||!b.visible||!b.parent||at>=max) return 0; const e=b.matrixWorld.elements, L=_lcBoardLen(b)*0.5, q=at*7;
+  function _cgBoard(){
+    if(typeof PW!=='undefined'&&PW&&PW.active&&PW.mode==='fly'&&typeof atmoBoard!=='undefined'&&atmoBoard) return atmoBoard;
+    if(typeof surfaceActive!=='undefined'&&surfaceActive&&typeof surfBoard!=='undefined'&&surfBoard) return surfBoard;
+    return (typeof boardFlight!=='undefined'&&boardFlight)?boardFlight:null;
+  }
+  G.registerMember('board',{ res:()=>{ const b=_cgBoard(); return b?_lcBoardLen(b)/8:0; },
+    bound:(o)=>{ const b=_cgBoard(); if(!b||!b.visible||!b.parent) return false; const e=b.matrixWorld.elements; o[0]=e[12]; o[1]=e[13]; o[2]=e[14]; o[3]=_lcBoardLen(b)*0.5; return o[3]>0; },
+    caps:(o,max,at)=>{ const b=_cgBoard(); if(!b||!b.visible||!b.parent||at>=max) return 0; const e=b.matrixWorld.elements, L=_lcBoardLen(b)*0.5, q=at*7;
       const sx=Math.hypot(e[0],e[1],e[2])||1, dx=e[0]/sx*L, dy=e[1]/sx*L, dz=e[2]/sx*L;
       o[q]=e[12]-dx; o[q+1]=e[13]-dy; o[q+2]=e[14]-dz; o[q+3]=e[12]+dx; o[q+4]=e[13]+dy; o[q+5]=e[14]+dz; o[q+6]=L*0.04; return 1; } });
   G.registerMember('hair',{ res:()=>{ const H=window.DART_HAIR; return H&&H.stats&&H.stats.segLen>0?H.stats.segLen*Math.abs(CHAR.root.scale.y||1):0; },
@@ -28397,14 +28439,21 @@ function _cgFrame(dt,ctx){
   }catch(e){ _cg.on=false; if(!_cg.err++) console.warn('[cgroup]',e); }
 }
 
-function _lcSurfBoard(b){ try{ const P=_lcPatch('surfB',_lcBoardLen(b)/8,{sample:(x,z)=>{ const h=_surfHeight(x,z); return isFinite(h)?h:NaN; }}); if(!P) return 0; if(P.owner!==b){ P.owner=null; P.np=0; } _lcFootprint(P,b); b.updateMatrixWorld(true); return P.lift(b,0.18*Math.abs(_lcWS.x||1)/2.4); }catch(e){ return 0; } }
-function _lcSurfGround(x,z){ const h=_surfHeight(x,z); try{ const P=_lcPatch('surfF',CHAR_TERRAIN_HEIGHT/12,{sample:(a,c)=>{ const v=_surfHeight(a,c); return isFinite(v)?v:NaN; }}); if(!P) return h; P.ensure(x,z,0); const f=P.heightAt(x,z); let r=(isFinite(h)&&f>h)?f:h; if(_cg.on){ const g=DMCGroup.groundAt(x,z,NaN); if(isFinite(g)&&g>r) r=g; } return r; }catch(e){ return h; } }
-function _lcShipBoard(b){ try{ const g=BIRD_TEMPLE.group; if(!g) return 0; const s=_shipScaleK(); _tcolBuild();
-  const P=_lcPatch('shipB',_lcBoardLen(b)/8/s,{frame:g,yTol:SHIP_CHAR_H*0.5/s,sample:(x,z,y)=>{ const v=_tcolRampGround(x,z,y+SHIP_CHAR_H*0.5/s); return v===null?NaN:v; }}); if(!P) return 0;
-  if(P.owner!==b){ P.owner=null; P.np=0; } _lcFootprint(P,b); g.updateMatrixWorld(true); b.updateMatrixWorld(true); return P.lift(b,0.02); }catch(e){ return 0; } }
+// (Wave 3) Pre-allocated local-collide option bags + non-recursive world matrix updates (zero per-call closure/object allocs)
+const _lcSurfOpt={sample:(x,z)=>{ const h=_surfHeight(x,z); return isFinite(h)?h:NaN; }};
+let _lcShipS=1;
+const _lcShipBOpt={frame:null,yTol:0,sample:(x,z,y)=>{ const v=_tcolRampGround(x,z,y+SHIP_CHAR_H*0.5/_lcShipS); return v===null?NaN:v; }};
+const _lcShipFOpt={frame:null,yTol:0,sample:(a,c,y)=>{ const v=_tcolRampGround(a,c,y+SHIP_CHAR_H*0.3/_lcShipS); return v===null?NaN:v; }};
+function _lcSurfBoard(b){ try{ const P=_lcPatch('surfB',_lcBoardLen(b)/8,_lcSurfOpt); if(!P) return 0; if(P.owner!==b){ P.owner=null; P.np=0; } _lcFootprint(P,b); b.updateWorldMatrix(true,false); return P.lift(b,0.18*Math.abs(_lcWS.x||1)/2.4); }catch(e){ return 0; } }
+function _lcSurfGround(x,z){ const h=_surfHeight(x,z); try{ const P=_lcPatch('surfF',CHAR_TERRAIN_HEIGHT/12,_lcSurfOpt); if(!P) return h; P.ensure(x,z,0); const f=P.heightAt(x,z); let r=(isFinite(h)&&f>h)?f:h; if(_cg.on){ const g=DMCGroup.groundAt(x,z,NaN); if(isFinite(g)&&g>r) r=g; } return r; }catch(e){ return h; } }
+function _lcShipBoard(b){ try{ const g=BIRD_TEMPLE.group; if(!g) return 0; const s=_shipScaleK(); _lcShipS=s; _tcolBuild();
+  _lcShipBOpt.frame=g; _lcShipBOpt.yTol=SHIP_CHAR_H*0.5/s;
+  const P=_lcPatch('shipB',_lcBoardLen(b)/8/s,_lcShipBOpt); if(!P) return 0;
+  if(P.owner!==b){ P.owner=null; P.np=0; } _lcFootprint(P,b); g.updateWorldMatrix(true,false); b.updateWorldMatrix(true,false); return P.lift(b,0.02); }catch(e){ return 0; } }
 let _lcV=null,_lcL=null;
-function _lcShipGround(x,z,fy){ const w=_shipGroundHeight(x,z,fy); const g=BIRD_TEMPLE.group; if(w===null||!g) return w; const s=_shipScaleK();
-  const P=_lcPatch('shipF',SHIP_CHAR_H/12/s,{frame:g,yTol:SHIP_CHAR_H*0.4/s,sample:(a,c,y)=>{ const v=_tcolRampGround(a,c,y+SHIP_CHAR_H*0.3/s); return v===null?NaN:v; }}); if(!P) return w;
+function _lcShipGround(x,z,fy){ const w=_shipGroundHeight(x,z,fy); const g=BIRD_TEMPLE.group; if(w===null||!g) return w; const s=_shipScaleK(); _lcShipS=s;
+  _lcShipFOpt.frame=g; _lcShipFOpt.yTol=SHIP_CHAR_H*0.4/s;
+  const P=_lcPatch('shipF',SHIP_CHAR_H/12/s,_lcShipFOpt); if(!P) return w;
   if(!_lcV){ _lcV=new THREE.Vector3(); _lcL=new THREE.Vector3(); } _tcolBuild(); const l=g.worldToLocal(_lcL.set(x,w,z)), lx=l.x, ly=l.y, lz=l.z; P.ensure(lx,lz,ly); const f=P.heightAt(lx,lz);
   if(!(f>ly)||f-ly>SHIP_CHAR_H*0.25/s) return w; return g.localToWorld(_lcV.set(lx,f,lz)).y; }
 function _surfFootContact(dt, airborne, sc){
@@ -28426,14 +28475,21 @@ const BOARD_CALL={rejoin:0,parked:false,parkPos:null,parkQuat:null,summon:null,t
 // v176: where the walk code wants the board this frame (beside her). A summon flies to THIS, not to last frame's
 // path point (that made the call crawl a few % per frame, so it hung far off or stopped short).
 function _bcSetRest(x,y,z){ const T=BOARD_CALL; if(!T.rest) T.rest=new THREE.Vector3(); T.rest.set(x,y,z); T.restN=T.n; }
-let _bcV1=null,_bcV2=null,_bcV3=null;
+let _bcV1=null,_bcV2=null,_bcV3=null,_bcHerV=null,_bcCool=null,_bcWarm=null;
+const _bcFaceOut={x:0,z:1};
+const _bcFaceSurf=()=>{ const y=surfPlayer.yaw; _bcFaceOut.x=-Math.sin(y); _bcFaceOut.z=-Math.cos(y); return _bcFaceOut; };
+const _bcFaceShip=()=>{ const y=SHIP_WALK.faceYaw; _bcFaceOut.x=Math.sin(y); _bcFaceOut.z=Math.cos(y); return _bcFaceOut; };
+const _bcCtxOut={b:null,scene:null,her:null,unit:1,nose:1,faceYaw:_bcFaceSurf};
 function _bcCtx(){
-  if(typeof surfaceActive!=='undefined'&&surfaceActive&&surfBoard&&surfPlayer)
-    return {b:surfBoard, scene:surfScene, her:(CHAR&&CHAR.root&&CHAR.root.parent===surfScene)?CHAR.root.position:surfPlayer.pos, unit:CHAR_TERRAIN_HEIGHT/6, nose:1,
-      faceYaw:()=>{ const y=surfPlayer.yaw; return {x:-Math.sin(y),z:-Math.cos(y)}; }};
-  if(typeof SHIP_WALK!=='undefined'&&SHIP_WALK.active&&boardFlight&&BIRD_TEMPLE.group)
-    return {b:boardFlight, scene:boardFlight.parent||flightScene, her:BIRD_TEMPLE.group.localToWorld(SHIP_WALK.localPos.clone()), unit:SHIP_CHAR_H/6, nose:-1,
-      faceYaw:()=>{ const y=SHIP_WALK.faceYaw; return {x:Math.sin(y),z:Math.cos(y)}; }};
+  if(typeof surfaceActive!=='undefined'&&surfaceActive&&surfBoard&&surfPlayer){
+    _bcCtxOut.b=surfBoard; _bcCtxOut.scene=surfScene; _bcCtxOut.her=(CHAR&&CHAR.root&&CHAR.root.parent===surfScene)?CHAR.root.position:surfPlayer.pos;
+    _bcCtxOut.unit=CHAR_TERRAIN_HEIGHT/6; _bcCtxOut.nose=1; _bcCtxOut.faceYaw=_bcFaceSurf; return _bcCtxOut;
+  }
+  if(typeof SHIP_WALK!=='undefined'&&SHIP_WALK.active&&boardFlight&&BIRD_TEMPLE.group){
+    _bcCtxOut.b=boardFlight; _bcCtxOut.scene=boardFlight.parent||flightScene;
+    _bcCtxOut.her=BIRD_TEMPLE.group.localToWorld((_bcHerV||(_bcHerV=new THREE.Vector3())).copy(SHIP_WALK.localPos));
+    _bcCtxOut.unit=SHIP_CHAR_H/6; _bcCtxOut.nose=-1; _bcCtxOut.faceYaw=_bcFaceShip; return _bcCtxOut;
+  }
   return null;
 }
 function _bcButtons(){ document.querySelectorAll('.kb-park').forEach(b=>{ b.classList.toggle('on',BOARD_CALL.parked); b.title=BOARD_CALL.parked?'Skyboard parked — tap to have it follow you again':'Park the skyboard here'; b.setAttribute('aria-pressed',String(BOARD_CALL.parked)); }); try{ window.DMGlobe&&DMGlobe.sync&&DMGlobe.sync(); }catch(e){} }
@@ -28520,8 +28576,9 @@ function _bcTrailPush(c,dt,live){
   const g=BOARD_CALL.trail; if(!g) return;
   const N=g.userData.N, dims=_surfBoardDims(c.b);
   if(!live){ g.userData.fade-=dt*0.9; if(g.userData.fade<=0){ _bcTrail(null,true); return; } }
-  c.b.updateMatrixWorld(true);
-  const tail=c.nose>0?dims.minX:dims.maxX, _tp=trailPalette(), cool=new THREE.Color(_tp[0]), warm=new THREE.Color(_tp[1]);
+  c.b.updateWorldMatrix(true,false);
+  const tail=c.nose>0?dims.minX:dims.maxX, _tp=trailPalette();
+  const cool=(_bcCool||(_bcCool=new THREE.Color())).set(_tp[0]), warm=(_bcWarm||(_bcWarm=new THREE.Color())).set(_tp[1]);
   const cam=(c.scene===surfScene?surfCamera:flightCamera), cp=cam?cam.position:null, w0=0.55*c.unit;
   g.children.forEach((o,k)=>{
     const pos=o.geometry.attributes.position.array;
@@ -28539,7 +28596,7 @@ function _bcTrailPush(c,dt,live){
         pos[i*6]=P[i*3]+sx; pos[i*6+1]=P[i*3+1]+sy; pos[i*6+2]=P[i*3+2]+sz;
         pos[i*6+3]=P[i*3]-sx; pos[i*6+4]=P[i*3+1]-sy; pos[i*6+5]=P[i*3+2]-sz;
         const al=a*0.85*f;
-        for(const j of [i*8,i*8+4]){ col[j]=base.r; col[j+1]=base.g; col[j+2]=base.b; col[j+3]=al; }
+        const j0=i*8, j1=j0+4; col[j0]=base.r; col[j0+1]=base.g; col[j0+2]=base.b; col[j0+3]=al; col[j1]=base.r; col[j1+1]=base.g; col[j1+2]=base.b; col[j1+3]=al;
       }
       o.geometry.attributes.position.needsUpdate=true; o.geometry.attributes.color.needsUpdate=true;
     } else {
@@ -28555,7 +28612,7 @@ function _boardCallTick(dt){
   if(!c){ T.look=null; T.lookW=0; return; }
   if(!_bcV1){ _bcV1=new THREE.Vector3(); _bcV2=new THREE.Vector3(); _bcV3=new THREE.Vector3(); }
   const b=c.b;
-  if(T.parked&&T.parkLocal&&BIRD_TEMPLE.group){ const g=BIRD_TEMPLE.group; g.updateMatrixWorld(true); b.position.copy(g.localToWorld(_bcV1.copy(T.parkLocal.p))); b.quaternion.copy(g.quaternion).multiply(T.parkLocal.q); T.parkPos=b.position.clone(); }
+  if(T.parked&&T.parkLocal&&BIRD_TEMPLE.group){ const g=BIRD_TEMPLE.group; g.updateWorldMatrix(true,false); b.position.copy(g.localToWorld(_bcV1.copy(T.parkLocal.p))); b.quaternion.copy(g.quaternion).multiply(T.parkLocal.q); (T.parkPos||(T.parkPos=new THREE.Vector3())).copy(b.position); }
   else if(T.parked&&T.parkPos){ b.position.copy(T.parkPos); b.quaternion.copy(T.parkQuat); }
   try{ _bcCollide(dt,c); }catch(e){ BC_COL.y=null; }   // v97: parked board is solid; yields when bumped
   const S=T.summon;
@@ -28573,10 +28630,11 @@ function _boardCallTick(dt){
       b.rotation.order='YXZ';
       let dy=want-b.rotation.y; dy=Math.atan2(Math.sin(dy),Math.cos(dy));
       b.rotation.y+=dy*(1-settle);
-      b.rotation.z=(b.rotation.z||0)*(settle)+Math.sin(k*Math.PI)*0.35*(1-settle)*S.nose;
+      const _bcHT=window.radicalCircumference?radicalCircumference(1):Math.asin(1)*2;
+      b.rotation.z=(b.rotation.z||0)*(settle)+Math.sin(k*_bcHT)*0.35*(1-settle)*S.nose;
     }
     b.position.copy(p);
-    T.look={x:p.x-c.her.x,z:p.z-c.her.z};
+    const lk=T._look||(T._look={x:0,z:0}); lk.x=p.x-c.her.x; lk.z=p.z-c.her.z; T.look=lk;
     T.lookW=Math.min(1,T.lookW+dt*3)*(k>0.92?Math.max(0,(1-k)/0.08):1);
     _bcTrailPush(c,dt,true);
     if(k>=1){ T.summon=null; T.summonAt=0; try{ _boardUnstick(b); }catch(e){} }
