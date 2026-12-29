@@ -52,7 +52,12 @@ function takeRig(t){
   return r;
 }
 function play(cr,name,fade){ const r=cr.rig; if(!r.mixer||cr.clip===name) return; const a=r.acts[name]||r.acts.idle||r.acts.walk; if(!a) return; const o=r.cur; r.cur=a; cr.clip=name;
-  a.reset(); a.enabled=true; a.setEffectiveWeight(1); a.play(); if(o&&o!==a) o.crossFadeTo(a,fade||0.25,false); }
+  const MB=root.DMMotionBricks, loopBoth=!!(o&&o!==a&&S.T&&a.loop!==S.T.LoopOnce&&o.loop!==S.T.LoopOnce);
+  if(loopBoth&&MB&&typeof MB.matchPhaseTime==='function'){
+    a.enabled=true; a.paused=false; a.time=MB.matchPhaseTime(o,o.time,a); a.setEffectiveWeight(1); a.play(); o.crossFadeTo(a,fade||0.25,false);
+  } else {
+    a.reset(); a.enabled=true; a.setEffectiveWeight(1); a.play(); if(o&&o!==a) o.crossFadeTo(a,fade||0.25,false);
+  } }
 function release(cr){ if(root.DMCollide) root.DMCollide.npcDrop(cr); const r=cr.rig; r.grp.visible=false; if(r.grp.parent) r.grp.parent.remove(r.grp); if(r.mixer) r.mixer.stopAllAction(); r.cur=null; cr.clip=''; let l=S.pool.get(r.t.c.id); if(!l){ l=[]; S.pool.set(r.t.c.id,l); } if(l.length<6) l.push(r); cr.rig=null; cr.live=false; }
 
 // ── world binding ──
