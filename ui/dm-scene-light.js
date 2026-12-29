@@ -1,24 +1,33 @@
 /* ============================================================================
- *  ui/dm-scene-light.js — v390 global environment-map lighting + all-light shadows.
+ *  ui/dm-scene-light.js — Coral-framework global environment-map (PMREM/IBL)
+ *  lighting + shadow-budget sweep across all JOTS scenes.
  *
- *  Every JOTS scene (main menu / desert-rock intro + fly-off, cargo bay, Articren
- *  selector, space gameplay) gets:
- *    1. A PMREM-prefiltered environment map on scene.environment (kept active;
- *       an existing environment is never replaced). On a backend where
- *       PMREMGenerator fails, a gradient equirectangular environment is used.
- *    2. castShadow = true on EVERY shadow-capable light (DirectionalLight,
- *       SpotLight, PointLight), with tight shadow frustums, sane bias /
- *       normalBias and 1024-2048 maps. Secondary lights are never turned off.
- *  Sweep is throttled and allocation-free after the first call.
+ *  Ported and adapted from dartsolarpunk/coral:
+ *    - Dynamic sky + ground-bounce equirectangular / PMREM IBL & throttled refresh:
+ *        dartsolarpunk/coral — src/world/sky.js (env(), mEqui), src/world/weather.js
+ *    - Shadow bias / normalBias / radius calibration:
+ *        dartsolarpunk/coral — src/world/weather.js (quality(), shadow())
+ *
+ *  Every JOTS scene (splash / desert-rock intro, cargo bay, Articren & Skyboard
+ *  Builder, planetary day/night/storm/lightning/underwater, orbital space) gets:
+ *    1. A dynamic PMREM-prefiltered environment map on scene.environment matched
+ *       to its live profile (with equirectangular fallback & full GPU disposal).
+ *    2. castShadow = true on shadow-capable lights (DirectionalLight, SpotLight,
+ *       PointLight) with texel-calibrated bias / normalBias and sane map budgets.
+ *  Sweep is throttled and allocation-free after first init.
  * ========================================================================== */
 (function (root) {
   'use strict';
   const S = root.DMSceneLight = root.DMSceneLight || {};
   let THREE = null, envTex = null, envKind = null, envFailed = false;
   const lastSweep = new WeakMap();
+  const envControllers = new WeakMap();
+  const sceneStates = new WeakMap();
+  const activeScenes = new Set();
   S.seen = [];
 
   function init(T) { if (T && !THREE) THREE = T; return THREE; }
+  function getCoral() { return root.DMCoralLighting || null; }
 
   function gradientEquirect() {
     const w = 64, h = 32, data = new Uint8Array(w * h * 4);
@@ -70,6 +79,34 @@
     return envTex;
   }
 
+  function inferProfile(scene, opts) {
+    if (opts && opts.profile) return opts.profile;
+    if (opts && opts.underwaterDepth > 0) return 'underwater';
+    if (scene && scene.userData && scene.userData._dmLightProfile) return scene.userData._dmLightProfile;
+    if (typeof root !== 'undefined') {
+      if (root.PW && root.PW.scene === scene) return 'planet';
+      if (root.flightScene === scene) return 'space';
+    }
+    if (scene && scene.fog && scene.fog.isFogExp2) return 'splash';
+    return 'builder';
+  }
+
+  const _evalOpts = {
+    profile: 'planet',
+    sunDir: null,
+    moonDir: null,
+    atmos: true,
+    mie: 1.0,
+    over: 0,
+    storm: 0,
+    flash: 0,
+    sunVis: null,
+    underwaterDepth: 0,
+    isPond: false,
+    bounce: null,
+  };
+  const _envOpts = { minIntervalMs: 2000, force: false };
+
   function shadowFor(light) {
     const sh = light.shadow;
     if (!sh) return;
@@ -80,13 +117,12 @@
     let size = cur >= 1024 ? Math.min(cur, 2048) : 1024;
     if (light.isPointLight) size = Math.min(size, 256);   // cube maps are 6 faces; keep secondary point shadows small on phones
     if (sh.mapSize && (sh.mapSize.x !== size)) { sh.mapSize.set(size, size); if (sh.map) { sh.map.dispose(); sh.map = null; } }
-    if (!(sh.bias < 0)) sh.bias = -0.0003;
-    if (!(sh.normalBias > 0)) sh.normalBias = 0.026;
     const cam = sh.camera;
     if (cam) {
       if (light.isDirectionalLight) {
-        if (cam.right - cam.left > 24) { cam.left = -8; cam.right = 8; cam.top = 8; cam.bottom = -8; }
-        if (cam.far > 400) cam.far = 120;
+        // Preserve wide planetary shadowKey frustums while tightening unconfigured menu/builder lights
+        if (!ud.shadowKey && (cam.right - cam.left > 24)) { cam.left = -8; cam.right = 8; cam.top = 8; cam.bottom = -8; }
+        if (!ud.shadowKey && cam.far > 400) cam.far = 120;
         if (cam.near < 0.1) cam.near = 0.1;
       } else if (light.isSpotLight || light.isPointLight) {
         if (cam.near < 0.1) cam.near = 0.1;
@@ -94,6 +130,12 @@
       }
       cam.updateProjectionMatrix();
     }
+    // Coral texel-scaled bias calibration (dartsolarpunk/coral src/world/weather.js)
+    const span = (cam && light.isDirectionalLight && (cam.right - cam.left) > 0) ? (cam.right - cam.left) : 16;
+    const tx = span / Math.max(64, size);
+    if (!(sh.bias < 0)) sh.bias = -0.00006;
+    if (!(sh.normalBias > 0)) sh.normalBias = Math.max(0.008, Math.min(0.08, tx * 0.4));
+    if ('radius' in sh && !(sh.radius > 0)) sh.radius = 1.1;
   }
 
   S.apply = function (scene, renderer, T, opts) {
@@ -101,19 +143,73 @@
     opts = opts || {};
     const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const prev = lastSweep.get(scene);
-    if (prev !== undefined && now - prev < (opts.minIntervalMs != null ? opts.minIntervalMs : 1000)) return S.stats(scene);
+    const interval = opts.minIntervalMs != null ? opts.minIntervalMs : 1000;
+    if (prev !== undefined && now - prev < interval && !opts.force) return S.stats(scene);
     lastSweep.set(scene, now);
     if (S.seen.indexOf(scene) < 0) S.seen.push(scene);
-    if (!scene.environment) {
+    activeScenes.add(scene);
+
+    const coral = getCoral();
+    if (coral && renderer) {
+      let st = sceneStates.get(scene);
+      if (!st) { st = coral.createState(); sceneStates.set(scene, st); }
+      _evalOpts.profile = inferProfile(scene, opts);
+      _evalOpts.sunDir = opts.sunDir || null;
+      _evalOpts.moonDir = opts.moonDir || null;
+      _evalOpts.atmos = opts.atmos !== false;
+      _evalOpts.mie = opts.mie != null ? opts.mie : 1.0;
+      _evalOpts.over = opts.over || 0;
+      _evalOpts.storm = opts.storm || 0;
+      _evalOpts.flash = opts.flash || 0;
+      _evalOpts.sunVis = opts.sunVis != null ? opts.sunVis : null;
+      _evalOpts.underwaterDepth = opts.underwaterDepth || 0;
+      _evalOpts.isPond = !!opts.isPond;
+      _evalOpts.bounce = opts.bounce || null;
+      coral.evaluate(_evalOpts, st);
+
+      let ctrl = envControllers.get(scene);
+      if (!ctrl) { ctrl = coral.createEnvController(THREE, renderer); envControllers.set(scene, ctrl); }
+      _envOpts.minIntervalMs = opts.envIntervalMs != null ? opts.envIntervalMs : 2000;
+      _envOpts.force = !!opts.force;
+      const t = ctrl.update(st, _envOpts);
+      if (t) {
+        scene.environment = t;
+        envKind = ctrl.kind || envKind;
+        scene.environmentIntensity = opts.envIntensity != null ? opts.envIntensity : st.envIntensity;
+      }
+    } else if (!scene.environment) {
       const t = buildEnv(renderer);
       if (t) { scene.environment = t; if (scene.environmentIntensity == null || scene.environmentIntensity === 1) scene.environmentIntensity = opts.envIntensity != null ? opts.envIntensity : 0.6; }
     }
+
     scene.traverse(function (o) {
       if (!(o.isDirectionalLight || o.isSpotLight || o.isPointLight)) return;
+      if (o.userData && o.userData._dmNoShadow) return;
       if (!o.castShadow) o.castShadow = true;
       shadowFor(o);
     });
     return S.stats(scene);
+  };
+
+  S.state = function (scene) { return scene ? (sceneStates.get(scene) || null) : null; };
+
+  S.dispose = function (scene) {
+    if (!scene) return;
+    const ctrl = envControllers.get(scene);
+    if (ctrl) {
+      if (scene.environment === ctrl.texture) scene.environment = null;
+      ctrl.dispose();
+      envControllers.delete(scene);
+    }
+    sceneStates.delete(scene);
+    lastSweep.delete(scene);
+    activeScenes.delete(scene);
+  };
+
+  S.disposeAll = function () {
+    activeScenes.forEach(function (sc) { S.dispose(sc); });
+    if (envTex) { try { envTex.dispose(); } catch (e) {} envTex = null; }
+    envKind = null;
   };
 
   S.stats = function (scene) {
