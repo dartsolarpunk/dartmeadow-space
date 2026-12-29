@@ -118,10 +118,15 @@
 
     // ── broadphase
     const Q = new Int32Array(QCAP); let nQ = 0;
+    // Pattern adapted from dartsolarpunk/coral (src/core/physics.js): bounded cell-grid broadphase query
     function queryInto(out, cap, x0, z0, x1, z1) {
       const st = ++qStamp; let n = 0; W.stats.queries++;
-      const a = Math.floor(x0 / CELL), b = Math.floor(x1 / CELL), c = Math.floor(z0 / CELL), d = Math.floor(z1 / CELL);
-      if ((b - a + 1) * (d - c + 1) > 400) { x1 = x0 + CELL * 20; }   // pathological huge query: bounded
+      let a = Math.floor(x0 / CELL), b = Math.floor(x1 / CELL), c = Math.floor(z0 / CELL), d = Math.floor(z1 / CELL);
+      if ((b - a + 1) * (d - c + 1) > 400) {
+        // pathological huge query: clamp cell indices directly around query midpoint (<= 20x20 cells)
+        const mx = (a + b) >> 1, mz = (c + d) >> 1;
+        a = mx - 10; b = mx + 9; c = mz - 10; d = mz + 9;
+      }
       for (let ix = a; ix <= b; ix++) for (let iz = c; iz <= d; iz++) {
         for (let e = head[hsh(ix, iz)]; e >= 0; e = entN[e]) { const i = entC[e]; if (stamp[i] === st) continue; stamp[i] = st; if (bx1[i] < x0 || bx0[i] > x1 || bz1[i] < z0 || bz0[i] > z1) continue; if (n < cap) out[n++] = i; }
       }
@@ -472,8 +477,43 @@
       for (let k = 0; k < n; k++) { const i = Q3[k]; if (flg[i] & (F_TRIG | F_ACTOR)) continue; if (y - r > yHi(i) || y + r < yLo(i)) continue; const pen = spherePen(i, x, y, z, r); if (pen > best) { best = pen; W.out[0] = DN[0]; W.out[1] = DN[1]; W.out[2] = DN[2]; } }
       return best;
     };
-    // a chain of particles (a hair strand, a cloth row): pts = Float32Array xyz*n; each is moved out of the statics; returns the number moved. Cheap: one hash lookup each.
-    W.collideChain = (pts, n, r) => { let m = 0; for (let i = 0; i < n; i++) { const o = i * 3, d = W.sphereOut(pts[o], pts[o + 1], pts[o + 2], r); if (d > 0) { pts[o] += W.out[0] * d; pts[o + 1] += W.out[1] * d; pts[o + 2] += W.out[2] * d; m++; } } return m; };
+    // Pattern adapted from dartsolarpunk/coral (src/core/physics.js): single-AABB broadphase for a particle chain (hair strand / cloth row), zero allocations
+    W.collideChain = (pts, n, r) => {
+      if (n <= 0) return 0;
+      let x0 = pts[0], x1 = x0, y0 = pts[1], y1 = y0, z0 = pts[2], z1 = z0;
+      for (let i = 1; i < n; i++) {
+        const o = i * 3, x = pts[o], y = pts[o + 1], z = pts[o + 2];
+        if (x < x0) x0 = x; else if (x > x1) x1 = x;
+        if (y < y0) y0 = y; else if (y > y1) y1 = y;
+        if (z < z0) z0 = z; else if (z > z1) z1 = z;
+      }
+      const qa = Math.floor((x0 - r) / CELL), qb = Math.floor((x1 + r) / CELL), qc = Math.floor((z0 - r) / CELL), qd = Math.floor((z1 + r) / CELL);
+      const hugeChain = (qb - qa + 1) * (qd - qc + 1) > 400;
+      const nc = hugeChain ? 64 : queryInto(Q3, 64, x0 - r, z0 - r, x1 + r, z1 + r);
+      if (!nc) return 0;
+      if (hugeChain || nc >= 64) {
+        // Fallback to exact per-particle broadphase when chain AABB exceeds 400 cells or hits the 64-candidate cap (zero allocations)
+        let mf = 0;
+        for (let i = 0; i < n; i++) {
+          const o = i * 3, d = W.sphereOut(pts[o], pts[o + 1], pts[o + 2], r);
+          if (d > 0) { pts[o] += W.out[0] * d; pts[o + 1] += W.out[1] * d; pts[o + 2] += W.out[2] * d; mf++; }
+        }
+        return mf;
+      }
+      let m = 0;
+      for (let i = 0; i < n; i++) {
+        const o = i * 3, px_ = pts[o], py_ = pts[o + 1], pz_ = pts[o + 2];
+        let best = 0, ox = 0, oy = 0, oz = 0;
+        for (let k = 0; k < nc; k++) {
+          const id = Q3[k]; if (flg[id] & (F_TRIG | F_ACTOR)) continue;
+          if (py_ - r > yHi(id) || py_ + r < yLo(id)) continue;
+          const pen = spherePen(id, px_, py_, pz_, r);
+          if (pen > best) { best = pen; ox = DN[0]; oy = DN[1]; oz = DN[2]; }
+        }
+        if (best > 0) { pts[o] = px_ + ox * best; pts[o + 1] = py_ + oy * best; pts[o + 2] = pz_ + oz * best; m++; }
+      }
+      return m;
+    };
     const Q3 = new Int32Array(64);
     // ── generation helpers ────────────────────────────────────────────────────────────────────────────────────────
     // Deterministic de-overlap of scattered discs (rocks / trunks): no RNG, in place, O(n^2) over one chunk. xs/zs/rs are arrays; n entries; `fixed[i]` (optional)
