@@ -228,8 +228,8 @@
 
         const s = this.state[i];
         let ns = s;
-        const fleeFear = 0.62 - 0.2 * A.bold;
-        const shyFear = 0.22 - 0.08 * A.bold;
+        const fleeFear = 0.62 + 0.2 * A.bold;
+        const shyFear = 0.22 + 0.08 * A.bold;
         if (s === S_FLEE) {
           if (fear < 0.3 && d > notice * 0.9) ns = S_WANDER;
         } else if (fear >= fleeFear || (d < A.personal && fast > 0.3) || (d < A.personal * 0.6 && shy > 0.5 && s === S_SHY)) {

@@ -230,7 +230,7 @@
           const t = axisTurn + (k + 0.5) / nw;
           const x = sinT(t) * ring, z = cosT(t) * ring;
           // wall runs tangentially: its width axis is perpendicular to the radial direction
-          const rot = wrapTurn(t + 0.25);
+          const rot = wrapTurn(t);
           // segment length: a bit under the arc spacing so neighbouring segments leave a gap
           const seg = clamp((ring / nw) * 1.25, 4, 14);
           if (fits(plan, 'wall', x, z, rot, 1, 0, seg, true)) {
