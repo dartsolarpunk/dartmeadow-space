@@ -50,7 +50,29 @@
   // (t1516) a directional LED, not a lantern: ground outer window 40 deg (was 54), penumbra 0.4, halo sigma 24 deg at 35 % (was 34 deg at 55 %); space 26 deg / 0.4 (was 29 / 0.7).
   //   nc = the NEAR CUTOFF (GLB metres, x her world scale): nothing closer than nc[0] to the bar's front face is lit, full light from nc[1] on - her own hair, brow and
   //   nose sit inside ~0.25 m of the bar, the ground and walls never do, so the beam no longer spills back over her head whatever the camera does.
+  // Radical-circumference angle helpers (uses radicalCircumference when present, Math.asin(1) fallback)
+  const QUARTER_TURN = (typeof root.radicalCircumference === 'function') ? root.radicalCircumference(0.5) : Math.asin(1);
+  const HALF_TURN = QUARTER_TURN * 2;
+  const DEG2RAD = HALF_TURN / 180;
+  const RAD2DEG = 180 / HALF_TURN;
   const PROF = { ground: { angle: 0.70, penumbra: 0.62, distance: 260, decay: 0, gain: 1, shNear: 0.25, shFar: 1e9, sp: 1 }, space: { angle: 0.45, penumbra: 0.5, distance: 1500, decay: 1.15, gain: 0.6, shNear: 0.6, shFar: 140, sp: 0 } };
+  // (Wave 3) Explicit per-environment beam/shadow/attenuation scaling:
+  //   facility   — interiors & facilities (mansion, undercliff, mars facility, Bird Temple interior/deck): crisp close throw, no wall clipping
+  //   night      — night terrain: boosted throw & subtle atmospheric shaft
+  //   terrain    — day terrain (baseline)
+  //   storm      — rain / storm / heavy fog: rich volumetric scatter, tighter reach
+  //   underwater — submerged: strong Beer-Lambert attenuation, short throw, dense scatter, relaxed shadow cadence
+  //   atmosphere — atmospheric flight (fly): extended reach, relaxed shadow cadence, shadows suppressed high above ATMO_DEFAULT_AGL (46 m)
+  //   space      — interstellar vacuum: legacy cone, minimal scatter, shadows skipped in open vacuum (enabled only near a ship/facility caster)
+  const ENV_PROF = {
+    facility:   { name: 'facility',   gain: 0.92, distMul: 0.55, shFarMul: 0.55, shCadenceMul: 1, densMul: 0.55, shadow: true,  attExp: 0.90 },
+    night:      { name: 'night',      gain: 1.15, distMul: 1.00, shFarMul: 1.00, shCadenceMul: 1, densMul: 1.25, shadow: true,  attExp: 0.85 },
+    terrain:    { name: 'terrain',    gain: 1.00, distMul: 1.00, shFarMul: 1.00, shCadenceMul: 1, densMul: 1.00, shadow: true,  attExp: 0.85 },
+    storm:      { name: 'storm',      gain: 1.05, distMul: 0.72, shFarMul: 0.75, shCadenceMul: 1, densMul: 2.20, shadow: true,  attExp: 1.02 },
+    underwater: { name: 'underwater', gain: 0.85, distMul: 0.35, shFarMul: 0.40, shCadenceMul: 2, densMul: 3.40, shadow: true,  attExp: 1.25 },
+    atmosphere: { name: 'atmosphere', gain: 1.00, distMul: 1.25, shFarMul: 0.85, shCadenceMul: 2, densMul: 1.15, shadow: true,  attExp: 0.82 },
+    space:      { name: 'space',      gain: 1.00, distMul: 1.00, shFarMul: 1.00, shCadenceMul: 2, densMul: 1.00, shadow: false, attExp: 0.85 }
+  };
   const NEAR = { lit: [0.14, 0.5], shaft: [0.2, 1.4] };   // GLB metres from the bar's front face: surface light ramps in over lit[], the visible shaft over shaft[] (no glow ball at her face)
   const BEAM = { hotSig: 9, haloSig: 24, haloW: 0.35, d0: 12, dp: 0.85, cal: 0.013, minHot: 3.2, minHalo: 6 };   // degrees / metres; see F.beamParams
   // cone presets: factor on the profile's half-angle (wide 35 deg / medium 23 deg / spot 12 deg) and the intensity compensation (a narrower cone concentrates the same lumens)
@@ -63,11 +85,14 @@
   const R_HEAD = { width: 0.153, top: 0.18, front: 0.044, band: 0.027 };   // Head-local fallback (Ariel rim in Head space; NOT bind-space y=1.67)
   const S = { on: false, step: 3, cone: 0, built: false, led: null, casing: null, strip: null, light: null, target: null, dims: null, mode: '', rc: 0, tries: 0, placed: false, prof: 'ground', pairs: [], ui: null, dirty: true, wait: 0, err: null,
     flags: null, tier: null, tierName: '', mapSize: 2048, shadowOn: false, shFrame: 0, shEvery: 1, shNear: 0.25, shFar: 180, bias: -0.0004, normalBias: 0.06, biasK: 0.012, biasM: 0.03, tilt: 0.07, halo: 1, gain: 1, fl: 0, vlCone: { angle: 0.6, penumbra: 0.7 }, shadowFloor: 0.9, fresh: 0, shUpdates: 0,
-    t: 0, dtEma: 16, slow: 0, fast: 0, autoOff: 0, retry: 0, beamOn: false, dens: 0.01, beamK: 1, wasOn: false, shadowUser: true, pair: null, U: null, beam: undefined };
-  const F = { STEPS, S, R, LM_K, PROF, CONES, TIERS, BEAM, NEAR };
+    t: 0, dtEma: 16, slow: 0, fast: 0, autoOff: 0, retry: 0, beamOn: false, dens: 0.01, beamK: 1, wasOn: false, shadowUser: true, pair: null, U: null, beam: undefined,
+    envName: 'terrain', envGain: 1, envDist: 1, envShFar: 1, envDens: 1, envDp: 0.85, envShadow: true, envCadMul: 1, envInit: false, _ang: -1, _pen: -1, _cosO: 1, _cosI: 1 };
+  const F = { STEPS, S, R, LM_K, PROF, ENV_PROF, CONES, TIERS, BEAM, NEAR };
   root.DMFlash = F;
   let T = null; const _p = { x: 0, y: 0, z: 0 }; let _v = null, _d = null, _q = null, _z = null, _f = null;
-  F.hooks = { gfx: null, depthOK: null, logDepth: null, cam: null };   // (t1516) cam() -> the camera that draws this frame (index.html: PW.camera in a world, flightCamera in space / on the Bird Temple)   // set by index.html: gfx() -> GFX, depthOK() -> may a shader read the scene depth, logDepth() -> logarithmic depth buffer
+  const _bpOut = { kh: 60, kw: 7, wh: 0.35, id0: 0.1, dp: 0.85, cal: 0.013 };
+  const _envOut = { name: 'terrain', gain: 1, distMul: 1, shFarMul: 1, shCadenceMul: 1, densMul: 1, shadow: true, attExp: 0.85 };
+  F.hooks = { gfx: null, depthOK: null, logDepth: null, cam: null, env: null };   // (t1516) cam() -> the camera that draws this frame (index.html: PW.camera in a world, flightCamera in space / on the Bird Temple)   // set by index.html: gfx() -> GFX, depthOK() -> may a shader read the scene depth, logDepth() -> logarithmic depth buffer
   F.medium = { mul: 1, add: 0 };                              // density hooks for the fog / mist / atmosphere passes: dens = base * mul + add (per metre)
   F.lumens = () => STEPS[S.step];
   F.intensityFor = lm => lm * LM_K;
@@ -80,7 +105,7 @@
     const fb = q('flashbeam');
     return { light: q('flashlight') !== '0', shadow: fs !== '0' && fs !== 'off', size, beam: fb === '0' || fb === 'off' ? 0 : (fb === null || fb === 'auto' ? 1 : Math.max(0, Math.min(8, num(fb, 1)))), beamForce: fb !== null && fb !== 'auto' && fb !== '0' && fb !== 'off',
       tier: /^(low|phone|desktop)$/.test(q('flashtier') || '') ? q('flashtier') : '', bias: q('flashbias') !== null ? num(q('flashbias'), -0.0004) : -0.0004,
-      biasK: q('flashbiask') !== null ? Math.max(0, Math.min(0.2, num(q('flashbiask'), 0.012))) : 0.012, tilt: q('flashtilt') !== null ? Math.max(0, Math.min(0.6, num(q('flashtilt'), 4) * Math.PI / 180)) : 0.07,
+      biasK: q('flashbiask') !== null ? Math.max(0, Math.min(0.2, num(q('flashbiask'), 0.012))) : 0.012, tilt: q('flashtilt') !== null ? Math.max(0, Math.min(0.6, num(q('flashtilt'), 4) * DEG2RAD)) : 0.07,
       halo: q('flashhalo') !== null ? Math.max(0, Math.min(2, num(q('flashhalo'), 1))) : 1, gain: q('flashgain') !== null ? Math.max(0.05, Math.min(8, num(q('flashgain'), 1))) : 1, debug: /^(1|on|true|yes)$/i.test(q('flashdebug') || ''),
       aim: q('flashaim') === 'head' ? 'head' : 'camera' };   // (t1516) ?flashaim=head = the old glasses-forward aim (A/B)
   };
@@ -121,9 +146,50 @@
     out = out || [0, 0]; out[0] = lo; out[1] = hi; return out;
   };
   // ── (v324) beam profile (pure; the TSL term in patchSpotNode mirrors it one to one).  coneK = the cone preset's angle factor (wide 1).
-  F.beamParams = function (coneK, halo, gain) {
-    const r = Math.PI / 180, hs = Math.max(BEAM.minHot, BEAM.hotSig * coneK) * r, ws = Math.max(BEAM.minHalo, BEAM.haloSig * coneK) * r;
-    return { kh: 1 / (1 - Math.cos(hs)), kw: 1 / (1 - Math.cos(ws)), wh: BEAM.haloW * (halo == null ? 1 : halo), id0: 1 / BEAM.d0, dp: BEAM.dp, cal: BEAM.cal * (gain == null ? 1 : gain) };
+  F.beamParams = function (coneK, halo, gain, out) {
+    const hs = Math.max(BEAM.minHot, BEAM.hotSig * coneK) * DEG2RAD, ws = Math.max(BEAM.minHalo, BEAM.haloSig * coneK) * DEG2RAD;
+    const o = out || {};
+    o.kh = 1 / (1 - Math.cos(hs)); o.kw = 1 / (1 - Math.cos(ws)); o.wh = BEAM.haloW * (halo == null ? 1 : halo);
+    o.id0 = 1 / BEAM.d0; o.dp = BEAM.dp; o.cal = BEAM.cal * (gain == null ? 1 : gain);
+    return o;
+  };
+  // Pure zero-alloc environment resolver: maps gameplay mode + environment snapshot -> scaling profile
+  F.resolveEnv = function (mode, env, out) {
+    const o = out || _envOut;
+    let base = ENV_PROF.terrain;
+    let shAllow = true;
+    const e = env || null;
+    const isSpace = mode === 'space';
+    const isFly = mode === 'fly';
+    if (e && (e.indoor || e.facility)) {
+      base = ENV_PROF.facility;
+      shAllow = true;
+    } else if (isSpace) {
+      base = ENV_PROF.space;
+      shAllow = e ? !!e.nearCaster : true;
+    } else if (e && e.underwaterDepth > 0.05) {
+      base = ENV_PROF.underwater;
+      shAllow = e.underwaterDepth < 35;
+    } else if (isFly) {
+      base = ENV_PROF.atmosphere;
+      const agl = e && isFinite(e.agl) ? e.agl : 0;
+      shAllow = agl < 110;   // high atmospheric flight: ground beyond shadow reach, skip wasted shadow renders
+    } else if (e && ((e.storm || 0) > 0.35 || (e.rain || 0) > 0.45)) {
+      base = ENV_PROF.storm;
+      shAllow = true;
+    } else if (e && isFinite(e.day) && e.day < 0.35) {
+      base = ENV_PROF.night;
+      shAllow = true;
+    }
+    o.name = base.name;
+    o.gain = base.gain;
+    o.distMul = base.distMul;
+    o.shFarMul = base.shFarMul;
+    o.shCadenceMul = base.shCadenceMul;
+    o.densMul = base.densMul;
+    o.shadow = shAllow;
+    o.attExp = base.attExp;
+    return o;
   };
   const sm01 = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
   // factor applied to the light colour (candela) for a fragment at angle cosine cosA (to the axis) and distance d: window(three's smoothstep cone) x (hot + wh x halo) x distance law x cal
@@ -144,9 +210,9 @@
   // ?flashdebug=1: one line of what the profile delivers (lux on a surface facing her) at the current step / cone, and which cost levers are active
   F.profileReport = function () {
     const q = PROF[S.prof] || PROF.ground, cn = CONES[S.cone], p = F.beamParams(cn.k, S.halo, S.gain), I = F.intensityFor(STEPS[S.step]) * q.gain * cn.gain, cO = Math.cos(q.angle * cn.k), cI = Math.cos(q.angle * cn.k * (1 - q.penumbra));
-    const lux = (d, a) => q.sp ? I * F.spotFactor(Math.cos(a * Math.PI / 180), d, p, cO, cI) : I / Math.pow(Math.max(d, 0.1), q.decay);
+    const lux = (d, a) => q.sp ? I * F.spotFactor(Math.cos(a * DEG2RAD), d, p, cO, cI) : I / Math.pow(Math.max(d, 0.1), q.decay);
     return 'profile=' + (q.sp ? 'hot+halo' : 'legacy cone') + ' cone=' + cn.name + ' step=' + STEPS[S.step] + 'lm lux(core 3/10/40/60 m)=' + [3, 10, 40, 60].map(d => lux(d, 0).toFixed(1)).join('/') + ' lux(halo 30deg 10 m)=' + lux(10, 30).toFixed(2) +
-      ' | patched=' + !!S.patched + ' halo=' + S.halo + ' gain=' + S.gain + ' tilt=' + (S.tilt * 180 / Math.PI).toFixed(1) + 'deg | cost: tier=' + S.tierName + ' map=' + S.mapSize + ' every=' + S.shEvery + ' shadowReach=' + S.shFar + 'm shadowOn=' + S.shadowOn + ' beam=' + S.beamOn + ' fast=' + S.fl + ' frame=' + S.dtEma.toFixed(0) + 'ms autoOff=' + S.autoOff;
+      ' | patched=' + !!S.patched + ' halo=' + S.halo + ' gain=' + S.gain + ' tilt=' + (S.tilt * RAD2DEG).toFixed(1) + 'deg env=' + S.envName + ' | cost: tier=' + S.tierName + ' map=' + S.mapSize + ' every=' + S.shEvery + ' shadowReach=' + S.shFar + 'm shadowOn=' + S.shadowOn + ' beam=' + S.beamOn + ' fast=' + S.fl + ' frame=' + S.dtEma.toFixed(0) + 'ms autoOff=' + S.autoOff;
   };
   F.debugProfile = function () { try { console.info('[flashdebug] ' + F.profileReport()); } catch (e) { } };
   F.phase = function (c, g) { g = g == null ? 0.35 : g; return (1 - g * g) / Math.pow(Math.max(1e-4, 1 + g * g - 2 * g * c), 1.5); };   // Henyey-Greenstein, isotropic = 1 (x4 pi)
@@ -242,7 +308,7 @@
     sync();
     return true;
   };
-  // (bugfix-1119) the pilot changed after a preload: take the LED bar off the old head and free its two boxes, so attach() can build on the next pilot
+  // (bugfix-1119) the Articren changed after a preload: take the LED bar off the old head and free its two boxes, so attach() can build on the next Articren
   // (the beam's lights / shadow pairs belong to the scenes, not to her, and stay).
   F.detach = function () {
     if (!S.built) return false;
@@ -366,7 +432,7 @@
     const P = { scene, L, t, prof: 'ground', cone: 0, beam: null }; S.pairs.push(P); if (S.pairs.length > 3) dropPair(S.pairs.shift());   // closed world scenes fall off the back
     return P;
   }
-  F.adoptScene = function (scene) { T = T || root.THREE; F.refreshTier(); initPre(); try { patchSpotNode(); } catch (e) { S.err = 'patch: ' + (e && e.message || e); } return !!pairFor(scene); };
+  F.adoptScene = function (scene) { T = T || root.THREE; F.refreshTier(); initPre(); try { patchSpotNode(); } catch (e) { S.err = 'patch: ' + (e && e.message || e); } const P = pairFor(scene); if (P && S.flags && S.flags.beam > 0 && F.hooks.depthOK) { try { if (F.hooks.depthOK()) beamFor(P); } catch (e) { } } return !!P; };
   F.sceneLight = function (scene) { for (let i = 0; i < S.pairs.length; i++) if (S.pairs[i].scene === scene) return S.pairs[i].L; return null; };
   function ensureLight() {
     if (S.light || !T || !S.flags || !S.flags.light) return;
@@ -384,11 +450,11 @@
     S.vlCone.angle = name === 'space' ? L.angle : Math.max(0.18, 0.45 * cn.k); S.vlCone.penumbra = name === 'space' ? Math.max(L.penumbra, 0.7) : 0.85;   // (t1516) the shaft is the hot core: 26 deg wide preset (was 34 deg / 0.7)   // the cone DMVLight scatters (the hot core, not the whole halo)
     setProfileUniforms(name);
   }
-  function setProfileUniforms(name) {   // uniform writes only: the hot / halo widths of the cone preset, the distance law, space = legacy
-    const U = S.U; if (!U) return; const b = F.beamParams(CONES[S.cone].k, S.halo, S.gain);
-    U.kh.value = b.kh; U.kw.value = b.kw; U.wh.value = b.wh; U.id0.value = b.id0; U.dp.value = b.dp; U.cal.value = b.cal; U.sp.value = PROF[name].sp; S.uKey = (name === 'space' ? 100 : 0) + S.cone;
+  function setProfileUniforms(name) {   // uniform writes only: the hot / halo widths of the cone preset, the distance law, space = legacy (zero alloc)
+    const U = S.U; if (!U) return; const b = F.beamParams(CONES[S.cone].k, S.halo, S.gain, _bpOut);
+    U.kh.value = b.kh; U.kw.value = b.kw; U.wh.value = b.wh; U.id0.value = b.id0; U.dp.value = S.envInit ? S.envDp : b.dp; U.cal.value = b.cal; U.sp.value = PROF[name].sp; S.uKey = (name === 'space' ? 100 : 0) + S.cone;
   }
-  function intensityNow(pn) { return F.intensityFor(STEPS[S.step]) * PROF[pn].gain * CONES[S.cone].gain; }
+  function intensityNow(pn) { return F.intensityFor(STEPS[S.step]) * PROF[pn].gain * CONES[S.cone].gain * (S.envInit ? S.envGain : 1); }
   function sync() {   // state -> LED glow / light intensity (no allocation)
     try { if (S.strip && S.strip.material && S.strip.material.color && !S.glbLed) S.strip.material.color.setScalar(S.on ? 1 : 0.18); else if (S.glbLed && S.strip && S.strip.material) { const m = S.strip.material; if (m.emissiveIntensity != null) m.emissiveIntensity = S.on ? 2 : 0.15; else if (m.color) m.color.setScalar(S.on ? 1 : 0.18); } } catch (e) { }
     if (S.on && S.built) ensureLight();
@@ -408,7 +474,7 @@
   F.setShadows = function (on) { S.shadowUser = !!on; if (on) { S.autoOff = 0; S.slow = 0; S.fresh = 2; } return S.shadowUser; };
   S.shadowUser = true;
   F.status = () => ({ on: S.on, lumens: STEPS[S.step], step: S.step, cone: CONES[S.cone].name, built: S.built, light: !!S.light, intensity: S.light ? S.light.intensity : 0, shadow: !!(S.light && S.light.castShadow), shadowOn: S.shadowOn,
-    shadowUpdates: S.shUpdates, shadowSize: S.mapSize, shadowFar: S.shFar, shadowEvery: S.shEvery, autoOff: S.autoOff, tier: S.tierName, beam: S.beamOn, dens: S.dens, dtEma: S.dtEma, mode: S.mode, dims: S.dims, err: S.err, flags: S.flags, fast: S.fl | 0, profile: F.beamParams(CONES[S.cone].k, S.halo, S.gain), patched: !!S.patched });
+    shadowUpdates: S.shUpdates, shadowSize: S.mapSize, shadowFar: S.shFar, shadowEvery: S.shEvery, autoOff: S.autoOff, tier: S.tierName, beam: S.beamOn, dens: S.dens, dtEma: S.dtEma, mode: S.mode, env: S.envName, envGain: S.envGain, dims: S.dims, err: S.err, flags: S.flags, fast: S.fl | 0, profile: F.beamParams(CONES[S.cone].k, S.halo, S.gain), patched: !!S.patched });
 
   // ── ?flashdebug=1 / DMFlash.audit(scene): WHICH MATERIAL FAMILIES RECEIVE THE SPOT.  A lit material gets the flashlight only if (a) it has no private light list and the spot is a child of the
   // scene that is drawn, or (b) its private light list (material.lightsNode) contains THIS scene's spot.  Unlit types (MeshBasic*, ShaderMaterial, Points, Line, Sprite) and materials with
@@ -501,12 +567,15 @@
       const den = float(1.0 + G * G).add(sd.mul(2.0 * G)), ph = float(1.0 - G * G).div(den.mul(sqrt(den)));   // forward scatter: the camera in front of the lamp sees more (c = -rd.a)
       return U.col.mul(acc.mul(ph).mul(U.k));
     })();
-    const geo = new T.ConeGeometry(1, 1, 20, 1, false); geo.translate(0, -0.5, 0); geo.rotateX(-Math.PI / 2);   // apex at the origin, opening along +Z, unit length / radius
+    const geo = new T.ConeGeometry(1, 1, 20, 1, false); geo.translate(0, -0.5, 0); geo.rotateX(-QUARTER_TURN);   // apex at the origin, opening along +Z, unit length / radius
     return { mat, geo, steps: N, noise };
   }
-  function beamFor(P) {   // the cone mesh of this scene (made on first need, hidden when off)
-    if (S.beam === undefined) { try { S.beam = makeBeamAsset(); } catch (e) { S.beam = null; S.err = 'beam: ' + (e && e.message || e); } }
-    if (!S.beam) return null;
+  function beamFor(P) {   // the cone mesh of this scene (pre-warmed on adoptScene, hidden when off)
+    if (S.beam === undefined || (S.beam && S.beam.steps !== S.tier.steps)) {
+      if (P.beam) { try { P.beam.removeFromParent(); } catch (e) { } P.beam = null; }
+      try { S.beam = makeBeamAsset(); } catch (e) { S.beam = null; S.err = 'beam: ' + (e && e.message || e); }
+    }
+    if (!S.beam) { if (P.beam) { try { P.beam.removeFromParent(); } catch (e) { } P.beam = null; } return null; }
     if (!P.beam) {
       const m = new T.Mesh(S.beam.geo, S.beam.mat); m.name = 'jots_flash_beam'; m.frustumCulled = false; m.renderOrder = 52; m.visible = false; m.castShadow = false; m.receiveShadow = false;
       m.userData.noBend = true; m.userData.noCollide = true; m.userData.dmFlash = true; m.raycast = () => { };
@@ -524,18 +593,20 @@
   function shadowStep(P, L, pn) {
     const sh = L.shadow, U = S.U, q = PROF[pn];
     const fl = fastLvl();   // (v324) DMBudget.fast(): < 20 fps for 2 s -> L1 map 512 + every 3rd frame, L2 shadows off, L3 shaft cone off as well
-    if (!L.castShadow || !sh || !S.flags.shadow || !S.shadowUser || S.autoOff !== 0 || fl >= 2) { if (U) U.shOn.value = 0; sh && (sh.needsUpdate = false); S.shadowOn = false; C.shadow.on = false; return; }
-    let size = S.mapSize, every = S.shEvery;
+    if (sh && q.shNear !== S.shNear) { S.shNear = q.shNear; sh.camera.near = q.shNear; sh.camera.updateProjectionMatrix(); }
+    if (!L.castShadow || !sh || !S.flags.shadow || !S.shadowUser || S.autoOff !== 0 || fl >= 2 || (S.envInit && !S.envShadow)) { if (U) U.shOn.value = 0; sh && (sh.needsUpdate = false); S.shadowOn = false; C.shadow.on = false; return; }
+    let size = S.mapSize, every = Math.max(1, S.shEvery * (S.envInit ? S.envCadMul : 1));
     const B = root.DMBudget;
     if (B && B.on) { try { if (B.shadowHalf && B.shadowHalf()) size = Math.max(512, size >> 1); if (B.shadowEvery) { const be = B.shadowEvery(); if (be > every) every = be; } } catch (e) { } }
     if (fl >= 1) { if (size > 512) size = 512; if (every < 3) every = 3; }
     if (S.dtEma > 55) { if (every < 3) every = 3; } else if (S.dtEma > 38) { if (every < 2) every = 2; }
-    if (sh.mapSize.x !== size) sh.mapSize.set(size, size);
-    const far = Math.min(S.tier.far, q.shFar, q.distance);
-    if (far !== S.shFar || q.shNear !== S.shNear) { S.shFar = far; S.shNear = q.shNear; sh.camera.near = q.shNear; sh.camera.updateProjectionMatrix(); S.fresh = 1; }
+    // Avoid mid-frame shadow-map render-target reallocation once sh.map is allocated (zero-hitch)
+    if (!sh.map && sh.mapSize.x !== size) sh.mapSize.set(size, size);
+    const far = Math.max(8, Math.min(S.tier.far * (S.envInit ? S.envShFar : 1), q.shFar, L.distance || q.distance));
+    if (Math.abs(far - S.shFar) > 0.5 || q.shNear !== S.shNear) { S.shFar = far; S.shNear = q.shNear; sh.camera.near = q.shNear; sh.camera.updateProjectionMatrix(); S.fresh = 1; }
     if (++S.shFrame >= every || S.fresh > 0) { sh.needsUpdate = true; S.shFrame = 0; S.shUpdates++; if (S.fresh > 0) S.fresh--; }
     S.shadowOn = true; if (U) U.shOn.value = 1;
-    const c = C.shadow; c.on = true; c.light = L; c.map = sh.map || null; c.matrix = sh.matrix; c.near = S.shNear; c.far = S.shFar; c.bias = sh.bias; c.size = size; c.every = every;
+    const c = C.shadow; c.on = true; c.light = L; c.map = sh.map || null; c.matrix = sh.matrix; c.near = S.shNear; c.far = S.shFar; c.bias = sh.bias; c.size = sh.map ? sh.mapSize.x : size; c.every = every;
   }
   function beamStep(P, L, top, mode, pn) {
     const U = S.U || ensureU(); const B = S.flags.beam;
@@ -544,25 +615,51 @@
     let m = null; if (B > 0 && U && !yielded && S.fl < 3) m = beamFor(P);
     if ((yielded || S.fl >= 3) && P.beam && P.beam.visible) P.beam.visible = false;
     if (!m) { S.beamOn = false; return; }
-    const fog = top.fog; S.dens = F.densityFor(mode, fog && fog.far ? fog.far : 0, F.medium.mul, F.medium.add);
+    const fog = top.fog; S.dens = F.densityFor(mode, fog && fog.far ? fog.far : 0, F.medium.mul * (S.envInit ? S.envDens : 1), F.medium.add);
     const k = B * Math.pow(STEPS[S.step] / 2000, 0.7) * Math.sqrt(CONES[S.cone].gain) * (pn === 'space' ? 0.6 : 1);
     const on = S.dens * k > 2e-5; if (m.visible !== on) m.visible = on; S.beamOn = on; U.k.value = on ? k : 0;
     if (!on) return;
-    const ang = L.angle, len = pn === 'space' ? 400 : (S.tierName === 'desktop' ? 120 : 70), rad = len * Math.tan(ang) * 1.04;
+    const ang = L.angle, baseLen = pn === 'space' ? 400 : (S.tierName === 'desktop' ? 120 : 70);
+    const len = Math.max(12, baseLen * (S.envInit ? S.envDist : 1)), rad = len * Math.tan(ang) * 1.04;
     U.dens.value = S.dens; U.len.value = len; U.cosO.value = C.cosOuter; U.cosI.value = C.cosInner;
     U.A.value.set(C.pos.x, C.pos.y, C.pos.z); U.a.value.set(C.dir.x, C.dir.y, C.dir.z);
     m.position.set(C.pos.x, C.pos.y, C.pos.z); _z.set(C.dir.x, C.dir.y, C.dir.z); m.quaternion.setFromUnitVectors(_q, _z); m.scale.set(rad, rad, len);
     if (m.parent !== top) top.add(m);
-    m.updateMatrixWorld(true);
+    if (m.updateWorldMatrix) m.updateWorldMatrix(false, false); else m.updateMatrixWorld();
+  }
+
+  function envStep(mode, L, pn, profChanged) {
+    let env = null;
+    if (F.hooks.env) { try { env = F.hooks.env(); } catch (x) { env = null; } }
+    const ep = F.resolveEnv(mode, env, _envOut);
+    S.envName = ep.name;
+    if (!env) {
+      // No environment hook supplied: keep baseline PROF[pn] values (preserves legacy callers & tests)
+      S.envShadow = true; S.envCadMul = 1; S.envGain = 1; S.envDist = 1; S.envShFar = 1; S.envDens = 1; S.envDp = BEAM.dp; S.envInit = true;
+      return;
+    }
+    const snap = !S.envInit || !!profChanged;
+    const k = snap ? 1 : Math.min(1, Math.max(0.05, (S.dtEma || 16) / 180));
+    S.envShadow = ep.shadow;
+    S.envCadMul = ep.shCadenceMul;
+    S.envGain = snap ? ep.gain : S.envGain + (ep.gain - S.envGain) * k;
+    S.envDist = snap ? ep.distMul : S.envDist + (ep.distMul - S.envDist) * k;
+    S.envShFar = snap ? ep.shFarMul : S.envShFar + (ep.shFarMul - S.envShFar) * k;
+    S.envDens = snap ? ep.densMul : S.envDens + (ep.densMul - S.envDens) * k;
+    S.envDp = snap ? ep.attExp : S.envDp + (ep.attExp - S.envDp) * k;
+    S.envInit = true;
+    const wantDist = PROF[pn].distance * S.envDist;
+    if (Math.abs(L.distance - wantDist) > 0.5) L.distance = wantDist;
+    if (S.U && Math.abs(S.U.dp.value - S.envDp) > 1e-3) S.U.dp.value = S.envDp;
   }
 
   // per frame: HUD mode change -> re-dock the button; while on, carry the beam with her glasses. No allocation.
   F.tick = function (mode) {
     mode = mode || '';
-    if (mode !== S.mode) { S.mode = mode; S.dirty = true; S.wait = 0; }
-    else if (!S.docked && mode && !S.dirty) { S.dirty = true; S.wait = 0; }   // (bugfix-1119) un-docked by hide() (left the game) and the mode did not change on coming back: dock again on this tick, not after the ~2 s re-check
-    if (++S.rc > 120) { S.rc = 0; S.dirty = true; S.wait = 0; S.tries = 0; }   // ~2 s: re-place if a HUD control moved into its slot
-    if (S.dirty) { if (S.wait > 0) S.wait--; else dock(); }   // a HUD that is not laid out yet is re-measured every ~15 frames, not every frame (getBoundingClientRect allocates)
+    if (mode !== S.mode) { S.mode = mode; S.dirty = true; S.wait = 0; S.tries = 0; }
+    else if (!S.docked && mode && !S.dirty) { S.dirty = true; S.wait = 0; }   // (bugfix-1119) un-docked by hide() (left the game) and the mode did not change on coming back: dock again on this tick
+    // Only re-dock on mode change, viewport resize (event-driven), or initial settle retries — never force periodic getBoundingClientRect() reflows during gameplay
+    if (S.dirty) { if (S.wait > 0) S.wait--; else dock(); }
     if (!S.on || !S.led) { if (!S.on && S.wasOn) { S.wasOn = false; darkAll(); } if (!S.on && S.light && S.light.intensity !== 0) S.light.intensity = 0; return; }   // off: never leaves a lit beam behind, whatever the mode
     let top = S.led; while (top.parent) top = top.parent;
     if (!top.isScene) return;   // not in any scene (between worlds): nothing to light
@@ -570,9 +667,11 @@
     if (!P) P = pairFor(top);   // a scene nobody adopted: one-off lazy beam (recompiles that scene once)
     if (!P) return;
     const L = P.L; S.wasOn = true;
-    if (S.light !== L) { for (let i = 0; i < S.pairs.length; i++) { const O = S.pairs[i]; if (O !== P) { O.L.intensity = 0; if (O.beam && O.beam.visible) O.beam.visible = false; } } if (S.light) S.light.intensity = 0; S.light = L; S.target = P.t; S.pair = P; S.fresh = 2; }   // she moved scenes: the other beam goes dark
+    if (S.light !== L) { for (let i = 0; i < S.pairs.length; i++) { const O = S.pairs[i]; if (O !== P) { O.L.intensity = 0; if (O.L.shadow) O.L.shadow.needsUpdate = false; if (O.beam && O.beam.visible) O.beam.visible = false; } } if (S.light) S.light.intensity = 0; S.light = L; S.target = P.t; S.pair = P; S.fresh = 2; S.envInit = false; }   // she moved scenes: the other beam goes dark cleanly
     const pn = mode === 'space' ? 'space' : 'ground';
-    if (pn !== S.prof || P.prof !== pn || P.cone !== S.cone) { S.prof = pn; applyProf(P, pn); S.fresh = 1; }
+    const profChanged = pn !== S.prof || P.prof !== pn || P.cone !== S.cone;
+    if (profChanged) { S.prof = pn; applyProf(P, pn); S.fresh = 1; }
+    envStep(mode, L, pn, profChanged);
     const I = intensityNow(pn); if (L.intensity !== I) L.intensity = I;
     if (L.parent !== top) { top.add(L); top.add(P.t); }
     S.led.updateWorldMatrix(true, false);   // this frame's head pose (the mixer / ship carry ran after the last render); parents only, no allocation
@@ -587,9 +686,11 @@
       if (hz > 0.05) { const ph = Math.max(-1.35, Math.atan2(_d.y, hz) - S.tilt), ch = Math.cos(ph), k = ch / hz; _d.set(_d.x * k, Math.sin(ph), _d.z * k); }
     }
     L.position.copy(_v); P.t.position.set(_v.x + _d.x * 20, _v.y + _d.y * 20, _v.z + _d.z * 20);
-    L.updateMatrixWorld(); P.t.updateMatrixWorld();
+    if (L.updateWorldMatrix) L.updateWorldMatrix(false, false); else L.updateMatrixWorld();
+    if (P.t.updateWorldMatrix) P.t.updateWorldMatrix(false, false); else P.t.updateMatrixWorld();
+    if (S._ang !== L.angle || S._pen !== L.penumbra) { S._ang = L.angle; S._pen = L.penumbra; S._cosO = Math.cos(L.angle); S._cosI = Math.cos(L.angle * (1 - L.penumbra)); }
     C.on = true; C.mode = mode; C.pos.x = _v.x; C.pos.y = _v.y; C.pos.z = _v.z; C.dir.x = _d.x; C.dir.y = _d.y; C.dir.z = _d.z;
-    C.angle = L.angle; C.penumbra = L.penumbra; C.cosOuter = Math.cos(L.angle); C.cosInner = Math.cos(L.angle * (1 - L.penumbra)); C.range = L.distance; C.intensity = I; C.lumens = STEPS[S.step]; C.cone = S.cone; C.coneName = CONES[S.cone].name;
+    C.angle = L.angle; C.penumbra = L.penumbra; C.cosOuter = S._cosO; C.cosInner = S._cosI; C.range = L.distance; C.intensity = I; C.lumens = STEPS[S.step]; C.cone = S.cone; C.coneName = CONES[S.cone].name;
     if (S.flags.debug) { const nw = root.performance && root.performance.now ? root.performance.now() : Date.now(); if (!S.dbgT || nw - S.dbgT > (S.dbgN < 2 ? 2500 : 15000)) { S.dbgT = nw; S.dbgN = (S.dbgN || 0) + 1; F.auditLog(top, 'on foot/in flight, mode=' + mode + ' tier=' + S.tierName + ' map=' + S.mapSize + ' shadowOn=' + S.shadowOn + ' biasK=' + S.biasK); F.debugProfile(); } }   // ?flashdebug=1: which material families receive the spot (console)
     if (S.uKey !== (pn === 'space' ? 100 : 0) + S.cone) setProfileUniforms(pn);
     governor();
@@ -708,7 +809,7 @@
     u.bar.style.height = Math.round(Math.max(104, Math.min(124, okR ? r.height : 108))) + 'px';
   }
   F._dock = dock;
-  // (bugfix-1119) leaving the game: F.tick() stops with the flight loop, so data-m kept its last game mode and the button hung over the menu / pilot screens. Un-dock it; the next tick() in a game re-docks.
+  // (bugfix-1119) leaving the game: F.tick() stops with the flight loop, so data-m kept its last game mode and the button hung over the menu / Articren screens. Un-dock it; the next tick() in a game re-docks.
   F.hide = function () { S.mode = ''; S.dirty = true; S.wait = 0; S.docked = false; if (S.ui && S.ui.w) S.ui.w.setAttribute('data-m', ''); };
   if (root.document) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => ui()); else ui(); }
 })(typeof window !== 'undefined' ? window : globalThis);
