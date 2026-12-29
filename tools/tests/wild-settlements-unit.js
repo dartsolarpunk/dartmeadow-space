@@ -260,4 +260,24 @@ for (const k of S.KINDS) for (const b of S.BODY_KINDS) {
   ok(!/new\s+|\breturn\s+\{/.test(fb.replace(/\/\/[^\n]*/g, '')), 'flattenHeight body allocates nothing');
 }
 
+
+// ── 12. Regression: bold fear threshold sign & tangential military perimeter walls ────────────────
+{
+  const simBold = W.create({ capacity: 8 });
+  const simTimid = W.create({ capacity: 8 });
+  simBold.spawnCommunity(77, 0, 0, 1, 'npc_settler'); // bold=0.80 -> fleeFear=0.78
+  simTimid.spawnCommunity(77, 0, 0, 1, 'avian');      // bold=0.20 -> fleeFear=0.66
+  simBold.x[0] = 0; simBold.z[0] = 0; simBold.fear[0] = 0.70;
+  simTimid.x[0] = 0; simTimid.z[0] = 0; simTimid.fear[0] = 0.70;
+  simBold.step(0.05, 8, 0, 0, 0.2, 1.0);
+  simTimid.step(0.05, 8, 0, 0, 0.2, 1.0);
+  ok(simTimid.state[0] === W.STATES.indexOf('flee'), 'timid avian flees at fear=0.70');
+  ok(simBold.state[0] !== W.STATES.indexOf('flee'), 'bold npc_settler does not flee at fear=0.70');
+
+  const mil = S.planSettlement(475, 2, 'military', 'planet');
+  const walls = mil.buildings.filter((b) => b.role === 'wall');
+  ok(walls.length > 0, 'military settlement has perimeter walls');
+  ok(!/wrapTurn\(t\s*\+\s*0\.25\)/.test(setSrc), 'military perimeter walls use tangential rot=wrapTurn(t), no +0.25 spoke offset');
+}
+
 console.log('wild-settlements-unit OK (' + n + ' checks)');
