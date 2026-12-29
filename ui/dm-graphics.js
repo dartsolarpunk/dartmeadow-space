@@ -36,7 +36,7 @@
   'use strict';
   if (window.DMGraphics) return;
 
-  var PRESETS = [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']];
+  var PRESETS = [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Mid'], ['high', 'High'], ['ultra', 'Ultra']];
   var RES = [[0.5, '50%'], [0.65, '65%'], [0.8, '80%'], [1, '100%']];
   var quick = null, quickBuilt = false, lastSig = '';
 
@@ -44,6 +44,24 @@
   function S() { try { return (typeof STATE !== 'undefined' && STATE && STATE.settings) || null; } catch (e) { return null; } }
   function resolved() { try { return typeof resolvePreset === 'function' ? resolvePreset() : (G() && G().preset); } catch (e) { return G() ? G().preset : ''; } }
   function pct(v) { return Math.round(v * 100) + '%'; }
+  // The scale the renderer actually uses. Native / Sharp holds Low's 0.7 default at 0.85 (same as Mid),
+  // so the menu must not advertise 70% when the frame is drawn at 85%.
+  function shownScale() {
+    var g = G(); if (!g) return 1;
+    var rs = +g.resScale || 1;
+    if (g.sharp !== false && g.preset !== 'custom' && Math.abs(rs - 0.7) < 1e-6) {
+      var lo = false; try { lo = resolved() === 'low'; } catch (e) {}
+      if (lo) rs = 0.85;
+    }
+    return rs;
+  }
+  function tierNote(d) {
+    var t = d.preset === 'auto' ? d.resolved : d.preset;
+    if (t === 'low') return 'LIGHT SHADOWS · BASIC TEXTURES';
+    if (t === 'medium') return 'BALANCED SHADOWS · REFLECTIONS';
+    if (t === 'high' || t === 'ultra') return 'FULL FOLIAGE SHADOWS · HIGHEST TEXTURES';
+    return '';
+  }
 
   function get() {
     var g = G() || {}, s = S() || {};
@@ -198,12 +216,16 @@
     if (!quickBuilt || !quick) return;
     var d = get();
     paintSeg(quick.querySelector('.dmg-seg[data-dmg="Graphics"]'), d.preset, false);
-    paintSeg(quick.querySelector('.dmg-seg[data-dmg="Resolution"]'), d.resScale, true);
+    paintSeg(quick.querySelector('.dmg-seg[data-dmg="Resolution"]'), shownScale(), true);
     paintSw(quick.querySelector('[data-dmg="autobal"]'), d.autoBalance, d.preset === 'auto');
     paintSw(quick.querySelector('[data-dmg="sharp"]'), d.sharp, false);
     var now = quick.querySelector('.dmg-now');
-    var txt = (d.preset === 'auto' ? 'AUTO → ' + String(d.resolved).toUpperCase() : String(d.preset).toUpperCase()) + ' · RESOLUTION ' + pct(d.resScale);
-    if (d.preset === 'custom') txt = 'CUSTOM · RESOLUTION ' + pct(d.resScale);
+    var label = d.preset === 'medium' ? 'MID' : String(d.preset).toUpperCase();
+    var resolvedLabel = d.resolved === 'medium' ? 'MID' : String(d.resolved).toUpperCase();
+    var txt = (d.preset === 'auto' ? 'AUTO → ' + resolvedLabel : label) + ' · RESOLUTION ' + pct(shownScale());
+    if (d.preset === 'custom') txt = 'CUSTOM · RESOLUTION ' + pct(shownScale());
+    var note = tierNote(d);
+    if (note) txt += ' · ' + note;
     if (now && now.textContent !== txt) now.textContent = txt;
   }
   function openQuick() {
@@ -272,7 +294,7 @@
     var modal = document.getElementById('settings-modal'); if (!modal || modal.dataset.dmg !== '1') return;
     var q = document.getElementById('set-quality'), r = document.getElementById('set-resscale');
     if (q) paintSeg(modal.querySelector('.dmg-seg[data-for="set-quality"]'), q.value, false);
-    if (r) paintSeg(modal.querySelector('.dmg-seg[data-for="set-resscale"]'), parseFloat(r.value), true);
+    if (r) { var rv = parseFloat(r.value); if (Math.abs(rv - 0.7) < 1e-6) rv = shownScale(); paintSeg(modal.querySelector('.dmg-seg[data-for="set-resscale"]'), rv, true); }
     // Custom chip only shown when relevant
     var cs = modal.querySelector('.dmg-seg[data-for="set-quality"] button[data-v="custom"]');
     if (cs) cs.hidden = !(q && q.value === 'custom');
@@ -314,6 +336,71 @@
     }).observe(document.body, { attributes: true, attributeFilter: ['data-dm-screen'] });
   }
 
+
+  // High / Ultra: foliage and grass both cast and receive shadows, and textures use the highest filtering.
+  // Runs only when graphics change (dm:gfx) or a world scene is first seen — never per frame.
+  function fullDetail() {
+    var t = resolved();
+    if (t === 'high' || t === 'ultra') return true;
+    var g = G();
+    return t === 'custom' && !!g && (g.shadowSize || 0) >= 2048;
+  }
+  function birdTemple(o) {
+    for (var n = o; n; n = n.parent) {
+      var nm = n.name || '';
+      if (/bird.?temple|^BT[_I]/i.test(nm)) return true;
+    }
+    return false;
+  }
+  function markFoliage(o, full) {
+    if (!o || birdTemple(o)) return;
+    var col = o.userData && o.userData.col;
+    var foliage = col && (col.mat === 'foliage' || col.mat === 'wood');
+    var canopy = o.name === 'JOTS_FarCanopy';
+    var scatter = typeof o.name === 'string' && o.name.indexOf('scatter:') === 0;
+    if (!foliage && !canopy && !scatter) return;
+    if (o.userData._dmgCast0 === undefined) { o.userData._dmgCast0 = !!o.castShadow; o.userData._dmgRecv0 = !!o.receiveShadow; }
+    if (full) {
+      if (!canopy) o.castShadow = true;          // far canopy stays a non-caster (distance impostor)
+      o.receiveShadow = true;
+      if (o.userData._cs0 !== undefined && !canopy) o.userData._cs0 = true;
+    } else {
+      o.castShadow = o.userData._dmgCast0;
+      o.receiveShadow = o.userData._dmgRecv0;
+      if (o.userData._cs0 !== undefined) o.userData._cs0 = o.userData._dmgCast0;
+    }
+  }
+  function markTextures(o, full) {
+    if (!o || !o.isMesh || !o.material || birdTemple(o)) return;
+    var mats = Array.isArray(o.material) ? o.material : [o.material];
+    var want = 1;
+    try {
+      var cap = (typeof flightRenderer !== 'undefined' && flightRenderer && flightRenderer.capabilities) ? flightRenderer.capabilities.getMaxAnisotropy() : 8;
+      var g = G();
+      want = full ? cap : Math.max(1, (g && g.aniso) || 1);
+    } catch (e) { want = full ? 8 : 1; }
+    for (var i = 0; i < mats.length; i++) {
+      var m = mats[i]; if (!m) continue;
+      var keys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap'];
+      for (var k = 0; k < keys.length; k++) {
+        var t = m[keys[k]];
+        if (!t || !t.isTexture) continue;
+        if (t.userData._dmgAniso0 === undefined) t.userData._dmgAniso0 = t.anisotropy || 1;
+        var next = full ? Math.max(t.userData._dmgAniso0, want) : t.userData._dmgAniso0;
+        if (t.anisotropy !== next) { t.anisotropy = next; t.needsUpdate = true; }
+      }
+    }
+  }
+  function syncDetail() {
+    var full = fullDetail();
+    var scenes = [];
+    try { if (typeof flightScene !== 'undefined' && flightScene) scenes.push(flightScene); } catch (e) {}
+    try { if (typeof PW !== 'undefined' && PW && PW.scene && scenes.indexOf(PW.scene) < 0) scenes.push(PW.scene); } catch (e) {}
+    try { if (typeof surfScene !== 'undefined' && surfScene && scenes.indexOf(surfScene) < 0) scenes.push(surfScene); } catch (e) {}
+    for (var i = 0; i < scenes.length; i++) {
+      scenes[i].traverse(function (o) { markFoliage(o, full); markTextures(o, full); });
+    }
+  }
   function init() {
     adaptAdvanced();
     addMenuEntry();
@@ -328,7 +415,8 @@
     paintAdvanced();
     watchScreen();
     // graphics changed elsewhere (account sync across devices fires dm:gfx through applyGraphicsLive)
-    window.addEventListener('dm:gfx', function () { syncFromState('dm:gfx'); });
+    window.addEventListener('dm:gfx', function () { syncFromState('dm:gfx'); try { syncDetail(); } catch (e) {} });
+    try { syncDetail(); } catch (e) {}
   }
 
   window.DMGraphics = {

@@ -21094,7 +21094,7 @@ function _farCanopyInit(){
   const wN=W.float(1).sub(W.smoothstep(U.pn.x,U.pn.y,d)), wF=W.float(1).sub(W.smoothstep(U.pf.x,U.pf.y,d));
   mat.maskNode=_pwfMask().and(ign.greaterThanEqual(wN)).and(ign.lessThan(wF));   // set before the planet tag (it keeps an existing mask)
   const geo=new THREE.ConeGeometry(1,1,5,1,true), im=new THREE.InstancedMesh(geo,mat,n*n*K);
-  im.name='JOTS_FarCanopy'; im.castShadow=false; im.receiveShadow=false; im.frustumCulled=false;
+  im.name='JOTS_FarCanopy'; im.castShadow=false; im.receiveShadow=false; try{ const _ft=typeof resolvePreset==='function'?resolvePreset():GFX.preset; if((_ft==='high'||_ft==='ultra'||(_ft==='custom'&&(GFX.shadowSize||0)>=2048))&&GFX.shadows) im.receiveShadow=true; }catch(e){} im.frustumCulled=false;
   const Z=new THREE.Matrix4().makeScale(0,0,0), c0=new THREE.Color(0x1f5520); for(let k=0;k<n*n*K;k++){ im.setMatrixAt(k,Z); im.setColorAt(k,c0); }
   im.instanceMatrix.needsUpdate=true; if(im.instanceColor) im.instanceColor.needsUpdate=true;
   _FC.mesh=im; _FC.gen=PW.gen; _FC.n=n; _FC.K=K; _FC.R=R; _FC.ci=_FC.cj=1e9; _FC.si=new Int32Array(n*n).fill(_FC_EMPTY); _FC.sj=new Int32Array(n*n).fill(_FC_EMPTY);
@@ -27402,7 +27402,7 @@ function* _hmChunkScatterG(i,j){
       });
       _propPad(trunks,k); _propPad(crowns,k);
       trunks.userData.col={kind:'cyl',mat:'wood',k:0.9,hy:0.5}; crowns.userData.col={kind:'ellipsoid',mat:'foliage',k:0.7,ky:0.45,soft:true};
-      [trunks,crowns].forEach(o=>{ o.instanceMatrix.needsUpdate=true; if(o.instanceColor) o.instanceColor.needsUpdate=true; if(GFX.shadows) o.castShadow=true; o.computeBoundingSphere(); g.add(o); });
+      [trunks,crowns].forEach(o=>{ o.instanceMatrix.needsUpdate=true; if(o.instanceColor) o.instanceColor.needsUpdate=true; if(GFX.shadows) o.castShadow=true; try{ const _ft=typeof resolvePreset==='function'?resolvePreset():GFX.preset; if((_ft==='high'||_ft==='ultra'||(_ft==='custom'&&(GFX.shadowSize||0)>=2048))&&GFX.shadows){ o.castShadow=true; o.receiveShadow=true; } }catch(e){} o.computeBoundingSphere(); g.add(o); });
     }
   }
   return g;

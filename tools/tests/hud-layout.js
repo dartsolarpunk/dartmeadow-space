@@ -120,7 +120,7 @@ console.log('== Coral rebuild: Quick Graphics / Advanced graphics (ui/dm-graphic
   ok(/'set-quality', 'Graphics'/.test(gjs) && /'set-resscale', 'Resolution'/.test(gjs), 'Advanced Graphics + Resolution use Coral segmented controls over the original selects');
   ok(/aria-pressed/.test(gjs) && /'role', 'switch'/.test(gjs), 'segmented buttons expose aria-pressed; switches expose role=switch');
   ok(/safe-area-inset/.test(gcss), 'Quick sheet respects safe areas');
-  ok(/\['auto', 'Auto'\], \['low', 'Low'\], \['medium', 'Medium'\], \['high', 'High'\], \['ultra', 'Ultra'\]/.test(gjs), 'Graphics segments: Auto / Low / Medium / High / Ultra (JOTS presets)');
+  ok(/\['auto', 'Auto'\], \['low', 'Low'\], \['medium', 'Mid'\], \['high', 'High'\], \['ultra', 'Ultra'\]/.test(gjs), 'Graphics segments: Auto / Low / Mid / High / Ultra (JOTS presets, Coral Mid label)');
   const mkEl = () => ({ children: [], style: {}, dataset: {}, attrs: {}, className: '', hidden: false, textContent: '',
     classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, contains(c) { return this._s.has(c); }, toggle(c, v) { if (v === undefined) v = !this._s.has(c); if (v) this._s.add(c); else this._s.delete(c); } },
     setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k] === undefined ? null : this.attrs[k]; }, addEventListener() { }, appendChild(c) { this.children.push(c); return c; }, insertBefore(c) { this.children.push(c); return c; },
@@ -179,6 +179,16 @@ console.log('== journal beacons: no stale markers after MENU or in a same-named 
   ok(/String\(p\.sys\.seed\)!==String\(ref\.sys\.seed\)/.test(tick), 'beacons compare system seeds so same-named DMUniverse systems do not share markers');
   ok(/setInterval\(\(\)=>\{ try\{ _jnBeaconsTick/.test(html), 'beacon upkeep stays on its existing 100 ms timer (no new per-frame work)');
   ok(/temple-hub-shard-btn/.test(html) && /btn\.textContent=shardOut\?'🕊 RETURN BIRD SHARD':'✨ SUMMON BIRD SHARD'/.test(html), 'Temple hub summon button follows shard state');
+}
+
+console.log('== graphics tiers stay distinct');
+{ const gjs = rd('ui/dm-graphics.js');
+  ok(/\['medium', 'Mid'\]/.test(gjs), 'Medium is labelled Mid');
+  ok(/function shownScale\(/.test(gjs) && /Math\.abs\(rs - 0\.7\)/.test(gjs), 'Low resolution label uses the effective Sharp scale, not the stored 70%');
+  ok(/FULL FOLIAGE SHADOWS/.test(gjs) && /LIGHT SHADOWS/.test(gjs), 'tier note distinguishes Low from High when resolution percentages match');
+  ok(/receiveShadow = true/.test(gjs) && /JOTS_FarCanopy/.test(gjs), 'High/Ultra turns foliage receiving on');
+  ok(/bird\.?temple|birdTemple/.test(gjs), 'detail sync skips Bird Temple objects');
+  ok(/o\.receiveShadow=true/.test(html) && /_ft==='high'/.test(html), 'new tree crowns receive shadows on High');
 }
 
 console.log('== standing invariants');
