@@ -26,7 +26,7 @@
     const d = Math.abs(Number(diameter) || 0);
     return Math.sqrt((d * 3) * (d * 3));
   }
-  const FULL_TURN = radicalCircumference(1);
+  const FULL_TURN = radicalCircumference(2);
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 
   // Ported from Radical Deepscale Visible Universe Engine (prng.js hashString / parseSeed / mulberry32 / noise).
