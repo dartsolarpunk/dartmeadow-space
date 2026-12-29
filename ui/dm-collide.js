@@ -487,8 +487,19 @@
         if (y < y0) y0 = y; else if (y > y1) y1 = y;
         if (z < z0) z0 = z; else if (z > z1) z1 = z;
       }
-      const nc = queryInto(Q3, 64, x0 - r, z0 - r, x1 + r, z1 + r);
+      const qa = Math.floor((x0 - r) / CELL), qb = Math.floor((x1 + r) / CELL), qc = Math.floor((z0 - r) / CELL), qd = Math.floor((z1 + r) / CELL);
+      const hugeChain = (qb - qa + 1) * (qd - qc + 1) > 400;
+      const nc = hugeChain ? 64 : queryInto(Q3, 64, x0 - r, z0 - r, x1 + r, z1 + r);
       if (!nc) return 0;
+      if (hugeChain || nc >= 64) {
+        // Fallback to exact per-particle broadphase when chain AABB exceeds 400 cells or hits the 64-candidate cap (zero allocations)
+        let mf = 0;
+        for (let i = 0; i < n; i++) {
+          const o = i * 3, d = W.sphereOut(pts[o], pts[o + 1], pts[o + 2], r);
+          if (d > 0) { pts[o] += W.out[0] * d; pts[o + 1] += W.out[1] * d; pts[o + 2] += W.out[2] * d; mf++; }
+        }
+        return mf;
+      }
       let m = 0;
       for (let i = 0; i < n; i++) {
         const o = i * 3, px_ = pts[o], py_ = pts[o + 1], pz_ = pts[o + 2];

@@ -21294,7 +21294,8 @@ window.toggleAtmoIdle=toggleAtmoIdle; window.setAtmoPreset=setAtmoPreset;
 // the flight changes when the board crosses it in either direction — only the
 // ground's level of detail does. The autopilots (lift-off, FLY THERE, IDLE,
 // LAND, TO SPACE) fly the board by heading/pitch; any stick takes it back.
-function _atmoK(){ const b=PW.body; if(!b) return 1; const sc=_pwSpaceScale(PWS_DOWN,b); return Math.max(1e-6,sc.f*sc.mk*sc.Sx); }
+const _pwScAtmo={t:0,Sx:1,f:1,fc:1,mk:1};
+function _atmoK(){ const b=PW.body; if(!b) return 1; const sc=_pwSpaceScale(PWS_DOWN,b,_pwScAtmo); return Math.max(1e-6,sc.f*sc.mk*sc.Sx); }
 // The flat sky's east-west / north-south scale against the true (drawn) world at
 // height y (_pwfMap's stretch at the focus: ~1 near the ground, ~1.36 at the top of
 // the air). Motion and the camera are measured in the true world, so the board flies
@@ -21782,15 +21783,16 @@ function _pwBeginSpace(){
 function _atmoCamBack(){ const o=camMode===0?ATMO_CAM_FOLLOW:(CAM_OFFSETS[camMode]||ATMO_CAM_FOLLOW); return o.back*ATMO_BOARD_SCALE*2.5; }
 // space → the planet's scale, eased by height: 1 far out, the sky's at the top of the air
 // Zero-allocation scratch math for space-to-ground transitions (pattern adapted from dartsolarpunk/coral src/core/physics.js)
-const _pwScOut={t:0,Sx:1,f:1,fc:1,mk:1};
+const _pwScOut={t:0,Sx:1,f:1,fc:1,mk:1}, _pwScStep={t:0,Sx:1,f:1,fc:1,mk:1}, _pwScToFly={t:0,Sx:1,f:1,fc:1,mk:1}, _pwScFly={t:0,Sx:1,f:1,fc:1,mk:1};
 let _pwDq=null,_pwQi=null;
-function _pwSpaceScale(alt,b){
+function _pwSpaceScale(alt,b,out){
+  const o=out||_pwScOut;
   const R=_planetR(), Sx=R/_bodyR(b);
   const t=_smooth01(Math.log(Math.max(alt,PWS_DOWN)/PWS_DOWN)/Math.log(3*R/PWS_DOWN));
   const fa=ATMO_BOARD_SCALE/(FLIGHT_BOARD_WORLD_SCALE*Sx), fca=_atmoCamBack()/((CAM_OFFSETS[camMode]||CAM_OFFSETS[0]).back*Sx);
   const mul=DART_MODES[dartSpeedMode].multiplier;
-  _pwScOut.t=t; _pwScOut.Sx=Sx; _pwScOut.f=Math.pow(fa,1-t); _pwScOut.fc=Math.pow(fca,1-t); _pwScOut.mk=(1+(mul-1)*t)/mul;
-  return _pwScOut;
+  o.t=t; o.Sx=Sx; o.f=Math.pow(fa,1-t); o.fc=Math.pow(fca,1-t); o.mk=(1+(mul-1)*t)/mul;
+  return o;
 }
 function _pwSpaceStep(dt,first){
   const sp=STATE.flight, b=PW.body, S=PW.sp; if(!sp||!b||!S) return;
@@ -21806,7 +21808,7 @@ function _pwSpaceStep(dt,first){
   S.P.copy(b.mesh.position); S.Q.copy(b.mesh.quaternion);
   // 2. fly — the space flight model, scaled by height
   let la=_pwsLatLonAlt(b,sp.pos);
-  const sc=_pwSpaceScale(la.alt,b);
+  const sc=_pwSpaceScale(la.alt,b,_pwScStep);
   const p0=_pwVec(5).copy(sp.pos);
   const manual=!!(JOY.Lx||JOY.Ly||JOY.Rx||JOY.Ry||KEYS['KeyW']||KEYS['KeyS']||KEYS['KeyA']||KEYS['KeyD']||KEYS['ArrowUp']||KEYS['ArrowDown']||KEYS['ArrowLeft']||KEYS['ArrowRight']);
   if(manual&&S.out) S.out=false;
@@ -21885,7 +21887,7 @@ function _pwSpaceToFly(){
   const toFlat=v=>{ v.x/=jx; v.z/=jz; return v; };
   // attitude and motion in the true world, exactly as they are (the sky measures both there too)
   const quat=_pwsQToDrawn(spQuat(sp)).clone();
-  const sc=_pwSpaceScale(S.alt,b);
+  const sc=_pwSpaceScale(S.alt,b,_pwScToFly);
   const vel=sp.vel.clone().applyQuaternion(_PWS.Qi).applyQuaternion(_PWS.Mi).multiplyScalar(sc.f*sc.mk*sc.Sx/_atmoK());
   const camD=_pwsToDrawn(flightCamera.position), boardD=_pwsToDrawn(boardFlight.position);
   const camRel=toFlat(camD.sub(boardD));
@@ -21903,7 +21905,7 @@ function _pwFlyToSpace(){
   _pwsFromDrawn(boardD,sp.pos); if(boardFlight) boardFlight.position.copy(sp.pos);
   sp.quat=_pwsQFromDrawn(s.quat,new THREE.Quaternion()); try{ spSyncLegacy(sp); }catch(e){}
   if(boardFlight) boardFlight.quaternion.copy(sp.quat).multiply(_BOARD_ALIGN);
-  const sc=_pwSpaceScale(s.pos.y,b);
+  const sc=_pwSpaceScale(s.pos.y,b,_pwScFly);
   sp.vel.copy(s.vel).multiplyScalar(_atmoK()).applyQuaternion(_PWS.M).applyQuaternion(_PWS.Q).multiplyScalar(1/(sc.Sx*Math.max(1e-6,sc.f*sc.mk)));
   // the camera stays where it is: its offset from the board, in space units (unscaled by the height ease)
   const camF=PW._camFlat?PW._camFlat.p:cam.position;

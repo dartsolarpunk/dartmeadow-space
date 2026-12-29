@@ -2000,7 +2000,7 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
     }
   }
   let bAcc = 0, bCnt = 0, restMValid = false;
-  const _restMat = new Float32Array(16);
+  const _restMat = new Float64Array(16);
   function _matSame16(a, b) {
     for (let i = 0; i < 16; i++) { if (a[i] !== b[i]) return false; }
     return true;
@@ -2060,7 +2060,7 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
       tmpM.multiplyMatrices(rootInv, C.bone.matrixWorld);
       const te = tmpM.elements;
       if (C._m && C._tier === curTier && Math.abs(C._hrM - hrMCush) < 1e-6 && _matSame16(C._m, te)) continue;
-      if (!C._m) C._m = new Float32Array(16);
+      if (!C._m) C._m = new Float64Array(16);
       C._m.set(te); C._tier = curTier; C._hrM = hrMCush;
       tmpA.copy(C.a).applyMatrix4(tmpM); tmpB.copy(C.b).applyMatrix4(tmpM);
       colBuf[q] = tmpA.x; colBuf[q + 1] = tmpA.y; colBuf[q + 2] = tmpA.z; colBuf[q + 3] = tmpB.x; colBuf[q + 4] = tmpB.y; colBuf[q + 5] = tmpB.z; colBuf[q + 6] = C.r;
@@ -2073,7 +2073,7 @@ export function buildHair(CHAR, THREE, buf, opts = {}) {
       const B = CS.boxes[c], o = c * BOXS, bb = CS.bbuf;
       tmpM.multiplyMatrices(rootInv, B.bone.matrixWorld); const e = tmpM.elements;
       if (B._m && B._tier === curTier && B._hrM === hrM && _matSame16(B._m, e)) continue;
-      if (!B._m) B._m = new Float32Array(16);
+      if (!B._m) B._m = new Float64Array(16);
       B._m.set(e); B._tier = curTier; B._hrM = hrM;
       const sc = Math.cbrt(Math.abs(tmpM.determinant())) || 1;
       tmpA.copy(B.c).applyMatrix4(tmpM); bb[o] = tmpA.x; bb[o + 1] = tmpA.y; bb[o + 2] = tmpA.z;
