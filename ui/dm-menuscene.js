@@ -795,6 +795,7 @@
       let lw = 0, lh = 0, settle = [], _cvDirty = false, _cvRO = null;
       const onResize = () => { _cvDirty = false; fit(); lw = cv.clientWidth; lh = cv.clientHeight; settle.forEach(clearTimeout); settle = [120, 350, 800, 1600].map(ms => setTimeout(() => { if (!MS.disposed) { fit(); lw = cv.clientWidth; lh = cv.clientHeight; } }, ms)); adj = -120; ema = 16; };
       window.addEventListener('resize', onResize); window.addEventListener('orientationchange', onResize); if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
+      const unwatchCv = (window.DMBootFit && window.DMBootFit.watchCanvas) ? window.DMBootFit.watchCanvas(cv, onResize) : null;
       if (typeof ResizeObserver !== 'undefined') { try { _cvRO = new ResizeObserver(() => { _cvDirty = true; }); _cvRO.observe(cv); } catch (e) {} }
       fit(); lw = cv.clientWidth; lh = cv.clientHeight;
       const par = { x: 0, y: 0, tx: 0, ty: 0 };
@@ -889,7 +890,7 @@
         // (launch) when the idle-time precompile already finished for this very board (introPrecompile: pipelines, buffers, textures, bind groups,
         // two real frames), nothing is left to compile: the fly-out starts THIS frame instead of after another compile round-trip
         if (warm) { IN.warmed = null; b.visible = true; IN.on = true; clearAllSeatCols(); return Promise.resolve(true); }
-        let pc = null; b.visible = true; try { pc = renderer.compileAsync(scene, camera); } catch (e) { pc = null; } finally { b.visible = false; }
+        let pc = null; b.visible = true; try { pc = (window.DMBootFit && window.DMBootFit.prewarm) ? window.DMBootFit.prewarm(renderer, scene, camera, { timeoutMs: 1200 }) : renderer.compileAsync(scene, camera); } catch (e) { pc = null; } finally { b.visible = false; }
         return Promise.race([Promise.resolve(pc).catch(() => {}), new Promise(r => setTimeout(r, 1200))]).then(() => { if (!IN.board) return; b.visible = true; IN.on = true; clearAllSeatCols(); });
       };
       /* ───────────── (t1644u) DUO launch: both pilots, both boards, then the interstellar cargo-bay arrival ─────────────
@@ -1151,7 +1152,7 @@
         IN.duo = true; IN.t = 0; IN.w = 0; IN.onFly = o.onFlyOff; IN.flew = false; IN.board = boards[0]; IN.sharedTex = true; IN.lift = false; IN.dep = null; IN.list = null; IN._n = 0; IN._s = 0; MS.half = false;
         // compile both boards (and, a moment later and off the critical path, the bay) before the first fly-in frame
         boards.forEach(b => { b.visible = true; });
-        let pc = null; try { pc = renderer.compileAsync(scene, camera); } catch (e) { pc = null; } finally { boards.forEach(b => { b.visible = false; }); }
+        let pc = null; try { pc = (window.DMBootFit && window.DMBootFit.prewarm) ? window.DMBootFit.prewarm(renderer, scene, camera, { timeoutMs: 1200 }) : renderer.compileAsync(scene, camera); } catch (e) { pc = null; } finally { boards.forEach(b => { b.visible = false; }); }
         return Promise.race([Promise.resolve(pc).catch(() => {}), new Promise(r => setTimeout(r, 1200))]).then(() => {
           if (!DU) return;
           boards.forEach(b => { b.visible = true; }); IN.on = true; clearAllSeatCols(); info('duo launch on (' + Math.round(performance.now() - now0) + ' ms)');
@@ -1159,7 +1160,7 @@
           // materials (+ shadow variants) compiled on their first bay frame, the boards flew in empty and the riders popped on ~3 s later (Justin's recording)
           const buildBaySoon = () => { if (!DU || DU.bay) return; try { DU.bay = buildBay(Math.max(A.du.Lb, B.du.Lb), Math.max(A.du.Wb, B.du.Wb)); DU.bay.cam.position.set(0, DU.bay.Hy * 0.5, DU.bay.Lz * 0.4); DU.bay.cam.lookAt(0, 1, 0);
             const D0 = DU, bs = DU.bay.scene, bc = DU.bay.cam, pr = [];
-            if (renderer.compileAsync) { const c = (o, tgt) => { try { pr.push(Promise.resolve(tgt ? renderer.compileAsync(o, bc, tgt) : renderer.compileAsync(o, bc)).catch(() => {})); } catch (e) {} };
+            if (window.DMBootFit && window.DMBootFit.prewarm) { const c = (o, tgt) => { pr.push(window.DMBootFit.prewarm(renderer, o, bc, { targetScene: tgt, timeoutMs: 1500 })); };
               c(bs); DU.P.forEach((X) => { c(X.holder, bs); c(X.du.board, bs); if (X.du.jets) c(X.du.jets.group, bs); }); }
             Promise.all(pr).then(() => { if (DU === D0) { DU.bayReady = true; info('cargo bay + riders compiled'); } }); } catch (e) { info('bay build failed:', e && e.message); } };
           if (o.syncBay || window.__MS_DEBUG) buildBaySoon(); else setTimeout(buildBaySoon, 1200);
@@ -1389,8 +1390,9 @@ IN.D.copy(IN.Dl); b.localToWorld(IN.D); IN.D.y += 0.03;
         if (IN.on || IN.board || IN.parked || !b) return Promise.resolve(false);
         IN.parked = b; b.position.set(0, -400, 0); b.traverse(m => { if (m.isMesh) { m.castShadow = true; m.frustumCulled = false; } });
         scene.add(b); b.updateMatrixWorld(true);
-        let pc = null; b.visible = true; try { pc = renderer.compileAsync(scene, camera); } catch (e) { pc = null; }
-        return Promise.resolve(pc).catch(() => {}).then(() => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res)))).then(() => { if (IN.parked === b) { b.visible = false; IN.warmed = b; } return true; });
+        b.visible = true;
+        const pw = (window.DMBootFit && window.DMBootFit.prewarm) ? window.DMBootFit.prewarm(renderer, scene, camera, { timeoutMs: 1500, frames: 2 }) : Promise.resolve((() => { try { return renderer.compileAsync && renderer.compileAsync(scene, camera); } catch (e) { return null; } })()).catch(() => {}).then(() => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res))));
+        return pw.then(() => { if (IN.parked === b) { b.visible = false; IN.warmed = b; } return true; });
       };
       const introReset = () => {
         if (DU || IN.duo) { duoReset(); MS.half = false; return; }
@@ -1594,7 +1596,7 @@ IN.D.copy(IN.Dl); b.localToWorld(IN.D); IN.D.y += 0.03;
       MS._ctx = { introStart, introReset, introPrecompile, intro: IN, duo: () => DU, pilots: () => [A, B, C3], duoReady: () => { try { return DUO_READY(); } catch (e) { return false; } }, loadClips: () => Promise.all([loadClips(A), loadClips(B)]), focus: startFocus, FOC, renderer, scene, camera, hair: () => hair, pose, setMenuOpen: () => { menuT = t; }, cv, holder, root, boulder, ground, P, bones, seek: (...a) => MS._seek && MS._seek(...a), debugLaunch: (...a) => MS._debugLaunch && MS._debugLaunch(...a) };
       MS.dispose = function () {
         MS.disposed = true; MS.ready = false; cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); window.removeEventListener('orientationchange', onResize); window.removeEventListener('pointermove', onPtr); window.removeEventListener('pointerdown', onDown); window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); if (_cvRO) { try { _cvRO.disconnect(); } catch (e) {} _cvRO = null; }
-        try { if (window.visualViewport) window.visualViewport.removeEventListener('resize', onResize); } catch (e) {}
+        try { if (window.visualViewport) window.visualViewport.removeEventListener('resize', onResize); if (unwatchCv) unwatchCv(); } catch (e) {}
         try { hair && hair.dispose && hair.dispose(); } catch (e) {}
         try { if (B && B.hair && B.hair.dispose) B.hair.dispose(); } catch (e) {}
         try { if (DU) duoReset(); } catch (e) {}

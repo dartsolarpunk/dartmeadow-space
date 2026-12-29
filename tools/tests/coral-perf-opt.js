@@ -92,7 +92,7 @@ check('index.html: Builder fixes DPR backing-store bug (_bLastW/_bLastH/_bLastDp
 check('index.html: Builder throttles HUD DOM updates to 250ms & checks document.hidden', idxSrc.includes('now-_bHudAt>=250') && idxSrc.includes("if(STATE.screen!=='builder'){ builderAnimId=0; return; }"));
 check('index.html: _startFlightLoop has Coral document.hidden early-out', idxSrc.includes('if(document.hidden){ _flightLoopLast=performance.now(); return; }'));
 check('index.html: _pwOpen has Coral breathe() yield before _pwCompileStaged', idxSrc.includes('await new Promise(res=>setTimeout(res,0));') && idxSrc.includes('if(gen!==PW.gen||!PW.active) return false;'));
-check('index.html: _pwSpaceStep / _pwAimLevel use zero-alloc scratch math', idxSrc.includes('const _pwScOut=') && idxSrc.includes('_pwDq') && idxSrc.includes('_pwAimQ'));
+check('index.html: _pwSpaceStep / _pwAimLevel use zero-alloc scratch math', idxSrc.includes('const _pwScOut=') && idxSrc.includes('_pwDq') && idxSrc.includes('_pwAimM[1]'));
 check('index.html: standing rule ATMO_DEFAULT_AGL == 46 preserved', idxSrc.includes('const ATMO_DEFAULT_AGL=46;'));
 check('index.html: standing rule no THREE.LineLoop', !idxSrc.includes('THREE.LineLoop'));
 check('index.html: dartsolarpunk/coral attribution present', idxSrc.includes('dartsolarpunk/coral'));
