@@ -1100,6 +1100,7 @@ body[data-dm-screen]:not([data-dm-screen="flight"]) #dm-flash,body[data-dm-scree
 <script src="ui/dm-charm.js?v=365" defer></script>
 <script src="ui/dm-flash.js?v=387" defer></script>
 <script src="ui/dm-boot-fit.js?v=394"></script>
+<script src="ui/dm-motion-bricks.js?v=399"></script>
 <script src="ui/dm-menuscene.js?v=399" defer></script>
 <script src="ui/dm-menuworld.js?v=390" defer></script>   <!-- 3D world behind the character select + studio (hangar bay / observation deck, planet, stars); ?menuscene=off|low -->
 <script src="ui/dm-chars.js?v=392" defer></script>   <!-- character registry + profile (selection / colours / logos); pure data -->
@@ -22824,7 +22825,14 @@ async function loadCharacterAssets(){
   // (clamped on their last frame, see _charXfInit); skyboard is a held one-key pose.
   ['idle','walk','run','crouch','prone','swim'].forEach(k=>{
     if(CHAR.actions[k]) CHAR.actions[k].setLoop(THREE.LoopRepeat, Infinity);
+    if(CHAR.clips[k]&&window.DMMotionBricks) try{ window.DMMotionBricks.registerClip(k, CHAR.clips[k]); }catch(e){}
   });
+  if(window.DMMotionBricks&&CHAR.bones){
+    try{
+      CHAR._mbRec = window.DMMotionBricks.createPoseRecorder(CHAR.bones, { capacity: 16 });
+      CHAR._mbRes = window.DMMotionBricks.createResidualDecay(CHAR.bones);
+    }catch(e){}
+  }
   ['jump','climbLoop','rope','cliff','step','stepOff'].forEach(k=>{
     if(CHAR.actions[k]) CHAR.actions[k].setLoop(THREE.LoopOnce, 1);
   });
@@ -23697,7 +23705,7 @@ function _localBox(r){
 function _charWrapMixer(){
   const m=CHAR.mixer; if(!m||m._dmPost) return;
   const up=m.update.bind(m);
-  m.update=function(dt){ try{ _charXfStep(dt); }catch(e){} const r=up(dt); try{ _charPosePost(dt); }catch(e){} return r; };
+  m.update=function(dt){ try{ _charXfStep(dt); }catch(e){} const r=up(dt); try{ if(CHAR._mbRes) CHAR._mbRes.step(dt); }catch(e){} try{ _charPosePost(dt); }catch(e){} try{ if(CHAR._mbRec) CHAR._mbRec.record(performance.now()*0.001); }catch(e){} return r; };
   m._dmPost=true;
 }
 
@@ -23719,9 +23727,19 @@ function setCharState(next, opts){
     const t=_charXfTwin(next); if(t&&!_charXfLive(t)) a=t; else if(t&&t.weight<a.weight) a=t;
     opts=Object.assign({},opts,{fade:Math.max(0.25,opts.fade!==undefined?opts.fade:0.25)});   // mid-air → start of the clip: never faster than 0.25 s
   }
-  if(!_charXfLive(a)){ a.reset(); a.weight=0; a.play(); if(opts.t0>0) a.time=opts.t0; }
-  else if(a.loop===THREE.LoopOnce){ a.paused=false; }
   const fade=opts.fade!==undefined?opts.fade:0.25;
+  const prevA=CHAR_XF.cur;
+  if(window.DMMotionBricks&&CHAR._mbRes&&CHAR._mbRec&&CHAR._mbRec.count>0&&prevA&&prevA!==a){
+    try{ CHAR._mbRes.armFromRecorder(CHAR._mbRec, Math.min(0.25, Math.max(0.12, fade||0.18))); }catch(e){}
+  }
+  if(!_charXfLive(a)){
+    a.reset(); a.weight=0; a.play();
+    if(opts.t0>0){ a.time=opts.t0; }
+    else if(opts.phaseMatch!==false&&window.DMMotionBricks&&prevA&&prevA!==a&&a.loop!==THREE.LoopOnce&&prevA.loop!==THREE.LoopOnce){
+      try{ a.time=window.DMMotionBricks.matchPhaseTime(prevA, prevA.time, a, { reverse: !!opts.reverse }); }catch(e){}
+    }
+  }
+  else if(a.loop===THREE.LoopOnce){ a.paused=false; }
   a.stopFading(); a.stopWarping(); a.enabled=true;
   a.timeScale = (opts.reverse ? -1 : 1) * (opts.speed||1);
   const X=CHAR_XF; X.out=new Map();
@@ -23847,13 +23865,13 @@ function updateCharacterLocomotion(dt, moving, running, dirSign, jumping, climbi
   } else if(wantCliff){
     if(CHAR.state!=='cliff') setCharState('cliff',{fade:0.2});
   } else if(wantSwim){
-    setCharState('swim',{fade:0.2, reverse:dirSign<0});
+    setCharState('swim',{fade:0.2, reverse:dirSign<0, phaseMatch:true});
   } else if(wantProne){
-    setCharState('prone',{fade:0.2, reverse:dirSign<0});
+    setCharState('prone',{fade:0.2, reverse:dirSign<0, phaseMatch:true});
   } else if(wantCrouch && moving){
-    setCharState('crouch',{fade:0.2, reverse:dirSign<0});
+    setCharState('crouch',{fade:0.2, reverse:dirSign<0, phaseMatch:true});
   } else if(moving){
-    setCharState(running?'run':'walk',{fade:0.2, reverse:dirSign<0});
+    setCharState(running?'run':'walk',{fade:0.2, reverse:dirSign<0, phaseMatch:true});
   } else {
     // Stabilizer: short fade + hard-clear residual foot-IK so stop→idle
     // does not fight leftover knee/ankle bends (haywire on stop).
@@ -24005,7 +24023,15 @@ function boardMountSequence(targetBoard, hostScene, onComplete, opts){
   }
   _syncBoardScale(targetBoard);                       // (for flight; measured before she's on it)
   CHAR._transitioning = true;
-  const P=_charWorldPose(), size=P.size, endSize=(opts&&opts.endSize>0)?opts.endSize:size, TR=_boardTransition(opts);
+  const P=_charWorldPose(), size=P.size, endSize=(opts&&opts.endSize>0)?opts.endSize:size;
+  const _mb=window.DMMotionBricks;
+  let _mbOpts=opts;
+  if(_mb&&(!opts||!opts.style)){
+    const _spd=(opts&&typeof opts.approachSpeed==='number')?opts.approachSpeed:((typeof surfPlayer!=='undefined'&&surfPlayer&&surfPlayer.vel)?Math.hypot(surfPlayer.vel.x||0,surfPlayer.vel.z||0):0);
+    const _mv=_mb.selectMountVariant(_spd);
+    if(_mv&&_mv.style==='jump'&&CHAR.actions&&CHAR.actions.jump) _mbOpts=Object.assign({},opts,{style:'jumpOn'});
+  }
+  const TR=_boardTransition(_mbOpts);
   // where she'll stand on the deck, and which way she'll face (the riding pose, in the world)
   targetBoard.updateMatrixWorld(true);
   const bws=new THREE.Vector3(); targetBoard.getWorldScale(bws); const bScale=Math.abs(bws.x)||1;
@@ -24028,16 +24054,30 @@ function boardMountSequence(targetBoard, hostScene, onComplete, opts){
   CHAR.mounted=false;
   const Q0=new THREE.Quaternion().setFromAxisAngle(_UP,_mirroredYawFor(P.facing));
   const walkDir=new THREE.Vector3(E.x-P.pos.x,0,E.z-P.pos.z), walkLen=walkDir.length();
-  const Qw=walkLen>0.05?new THREE.Quaternion().setFromAxisAngle(_UP,_mirroredYawFor(walkDir.normalize())):Q0.clone();
+  if(walkLen>0.05) walkDir.normalize();
+  if(_mb&&walkLen>0.05){
+    const _bfwd=new THREE.Vector3(0,0,1).applyQuaternion(bq);
+    const _al=_mb.alignApproachYaw(walkDir.x,walkDir.z,_bfwd.x,_bfwd.z,{maxConeRad:0.75,mode:'both'});
+    walkDir.set(_al.dirX,0,_al.dirZ);
+  }
+  const Qw=walkLen>0.05?new THREE.Quaternion().setFromAxisAngle(_UP,_mirroredYawFor(walkDir)):Q0.clone();
   const walkT=walkLen>0.05?_clamp(walkLen/(size*0.75),0.25,1.6):0;   // a comfortable walking pace for her height
   const stepT=TR.dur;
+  const _mbSeq=_mb?_mb.createBoardSequence([
+    {name:'approach',clip:'walk',dur:walkT,fade:0.15,earlyExit:0.82},
+    {name:'mount',clip:TR.clip,dur:stepT,fade:TR.fade,earlyExit:0.88}
+  ]):null;
+  const _mbSpr=_mb?_mb.createBoardSpring():null;
+  const _bY0=targetBoard.position.y;
   if(walkT>0) setCharState('walk',{fade:0.15,force:true});
-  const t0=performance.now(); let stepping=false;
+  const t0=performance.now(); let tPrev=t0, stepping=false, sprImp=false;
   const W=new THREE.Vector3();
   (function step(){
-    const t=(performance.now()-t0)/1000;
-    if(t<walkT){
-      const k=t/walkT;
+    const now=performance.now(), t=(now-t0)/1000, dt=Math.min(0.05,(now-tPrev)/1000); tPrev=now;
+    if(_mbSeq) _mbSeq.step(dt, !!(opts&&opts.earlyChain));
+    const inWalk=_mbSeq?(walkT>0&&_mbSeq.index===0):(t<walkT);
+    if(inWalk){
+      const k=Math.min(1,t/Math.max(1e-3,walkT));
       W.lerpVectors(P.pos,E,k); if(opts&&opts.carry) W.add(opts.carry); CHAR.root.position.copy(W);
       CHAR.root.quaternion.slerpQuaternions(Q0,Qw,Math.min(1,t/0.28));
       requestAnimationFrame(step); return;
@@ -24047,7 +24087,13 @@ function boardMountSequence(targetBoard, hostScene, onComplete, opts){
       const a=CHAR.actions[TR.clip]; const sp=a?_clamp(a.getClip().duration/(stepT*1.15),0.6,2.4):1;
       setCharState(TR.clip,{fade:TR.fade,speed:sp,force:true});
     }
-    const k=Math.min(1,(t-walkT)/stepT), e=_ease(k);
+    const stepElapsed=_mbSeq?_mbSeq.elapsed:(t-walkT);
+    const k=Math.min(1,stepElapsed/Math.max(1e-3,stepT)), e=_ease(k);
+    if(_mbSpr){
+      const imp=(!sprImp&&k>=0.65)?(sprImp=true,-0.55*size):0;
+      _mb.stepBoardSpring(_mbSpr,dt,imp,0,0);
+      targetBoard.position.y=_bY0+_mbSpr.heave;
+    }
     const from=walkT>0?E:P.pos;
     W.lerpVectors(from,P1,e); W.y+=Math.sin(Math.PI*k)*size*0.04;   // the clip carries the step-up; only a hint of root lift
     if(opts&&opts.carry) W.add(opts.carry);   // v176: a moving deck (Bird Temple) carries the whole step-on with it
@@ -24055,6 +24101,7 @@ function boardMountSequence(targetBoard, hostScene, onComplete, opts){
     if(endSize!==size){ const sz=size+(endSize-size)*e; CHAR.root.scale.set(sz,sz,-sz); }
     CHAR.root.quaternion.slerpQuaternions(walkT>0?Qw:Q0,Q1,e);
     if(k<1){ requestAnimationFrame(step); return; }
+    if(_mbSpr) targetBoard.position.y=_bY0;
     CHAR._transitioning=false;
     mountSkyboard(targetBoard,{worldSize:endSize});     // the same pose, now riding the board for real
     onComplete&&onComplete();
@@ -24700,6 +24747,9 @@ function dismountSkyboard(targetScene, worldPos){
   CHAR.root.visible = true;
   CHAR.mounted = false;
   CHAR.scene = targetScene;
+  if(window.DMMotionBricks&&CHAR._mbRes&&CHAR._mbRec&&CHAR._mbRec.count>0){
+    try{ CHAR._mbRes.armFromRecorder(CHAR._mbRec, 0.22); }catch(e){}
+  }
   setCharState('idle',{fade:0.25});
 }
 
