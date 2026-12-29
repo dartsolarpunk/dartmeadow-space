@@ -13,9 +13,10 @@ const html = rd('index.html');
 function glbJson(f) { const b = fs.readFileSync(path.join(root, f)), jl = b.readUInt32LE(12); return JSON.parse(b.slice(20, 20 + jl).toString()); }
 
 // ── 1. registry
-ok(C.list().length >= 2, 'at least Ariel and Emma');
+ok(C.list().length === 1 && C.list()[0].id === 'ariel', '(t2006u) list() = the playable Articrens: Ariel only');
+ok(C.listAll().length >= 3 && C.get('anya'), '(t2006u) Emma + Anya stay registered (archived) in listAll()');
 ok(C.get('ariel') && C.get('emma') && C.FALLBACK === 'ariel', 'ariel + emma registered, fallback is ariel');
-for (const d of C.list()) {
+for (const d of C.listAll()) {
   ok(C.problems(d).length === 0, d.id + ' validates: ' + C.problems(d).join(','));
   ok(fs.existsSync(path.join(root, d.mesh)), d.id + ' mesh exists');
   ok(fs.existsSync(path.join(root, d.anims)), d.id + ' anims exist');
@@ -33,7 +34,7 @@ for (const d of C.list()) {
   const m = html.match(/const CHAR_CLIP_NAMES = \{([\s\S]*?)\n\};/); ok(m, 'CHAR_CLIP_NAMES found');
   const game = {}; for (const mm of m[1].matchAll(/^\s*(\w+):\s*'([^']+)'/gm)) game[mm[1]] = mm[2];
   ok(Object.keys(game).length >= 11, 'parsed the game clip map');
-  for (const d of C.list()) for (const k of Object.keys(game)) ok(d.clipMap[k] === game[k], d.id + ' clipMap.' + k + ' matches the game map');
+  for (const d of C.listAll()) for (const k of Object.keys(game)) ok(d.clipMap[k] === game[k], d.id + ' clipMap.' + k + ' matches the game map');
   const f = html.match(/const CHAR_FILES = \{[\s\S]*?mesh: '([^']+)'[\s\S]*?animSrc: '([^']+)'/); ok(f, 'CHAR_FILES found');
   ok(C.get('ariel').mesh === 'characterassests/' + f[1] && C.get('ariel').anims === 'characterassests/' + f[2], "Ariel's registry URLs equal the game's hard-coded ones");
   ok(C.get('ariel').hair.url === 'characterassests/ariel_hair_strands.bin' && !C.get('ariel').hair.configUrl, "Ariel keeps the loader's built-in hair config");
@@ -55,25 +56,31 @@ ok(C.get('emma').accessories.necklace === false && C.get('emma').accessories.gla
   const st = mem(); C._reset(st);
   ok(C.selectedId() === 'ariel' && C.resolveForGame().id === 'ariel' && !C.resolveForGame().fellBack, 'no stored data -> Ariel default, nothing falls back');
   ok(JSON.stringify(C.profile().looks) === '{}' && C.profile().v === 1, 'default profile shape');
-  ok(C.setSelected('emma') === true && C.selectedId() === 'emma', 'select Emma');
-  ok(st.getItem(C.KEY) && JSON.parse(st.getItem(C.KEY)).id === 'emma', 'persisted to ' + C.KEY);
-  C._reset(st); ok(C.selectedId() === 'emma', 'reload from storage -> Emma');
-  ok(C.setSelected('nobody') === false && C.selectedId() === 'emma', 'unknown id rejected');
+  C.register(Object.assign({}, C.get('ariel'), { id: 'zed3', name: 'Zed3' }));
+  ok(C.setSelected('zed3') === true && C.selectedId() === 'zed3', 'select a newly registered playable Articren (extensible registry)');
+  ok(C.setSelected('ariel') === true && C.selectedId() === 'ariel', 'select Ariel'); C.unregister('zed3');
+  ok(C.setSelected('emma') === false && C.setSelected('anya') === false && C.selectedId() === 'ariel', '(t2006u) archived Emma / Anya cannot be selected');
+  ok(st.getItem(C.KEY) && JSON.parse(st.getItem(C.KEY)).id === 'ariel', 'persisted to ' + C.KEY);
+  C._reset(st); ok(C.selectedId() === 'ariel', 'reload from storage -> Ariel');
+  ok(C.setSelected('nobody') === false && C.selectedId() === 'ariel', 'unknown id rejected');
+  for (const arch of ['emma', 'anya']) { const s3 = mem(); s3.setItem(C.KEY, JSON.stringify({ v: 1, id: arch, updated: 5, looks: { ariel: { colors: { shirt: '#c0262d' }, decals: [] }, [arch]: { colors: { shirt: '#2f8f5b' }, decals: [] } } })); C._reset(s3);
+    ok(C.selectedId() === 'ariel' && C.selected().id === 'ariel' && C.resolveForGame().id === 'ariel', '(t2006u) saved ' + arch + ' profile -> Ariel');
+    ok(JSON.parse(s3.getItem(C.KEY)).id === 'ariel' && C.look('ariel').colors.shirt === '#c0262d' && C.look(arch).colors.shirt === '#2f8f5b', '(t2006u) migration persisted, saved colours kept'); }
   for (const bad of ['{not json', '123', '"x"', '[]', JSON.stringify({ id: 'ghost', looks: { ghost: { colors: { a: 1 } } } }), JSON.stringify({ id: 5, updated: 'x' })]) {
     const s2 = mem(); s2.setItem(C.KEY, bad); C._reset(s2); ok(C.selectedId() === 'ariel', 'garbage storage (' + bad.slice(0, 14) + ') -> Ariel');
   }
   // storage that throws never breaks selection
   C._reset({ getItem() { throw new Error('denied'); }, setItem() { throw new Error('quota'); } });
-  ok(C.selectedId() === 'ariel' && C.setSelected('emma') && C.selectedId() === 'emma', 'throwing storage: still works for the session');
+  ok(C.selectedId() === 'ariel' && C.setSelected('ariel') && C.selectedId() === 'ariel', 'throwing storage: still works for the session');
   // migration: a profile from before anything existed (the key absent) is Ariel; a save without `character` leaves a pick alone
-  C._reset(mem()); C.setSelected('emma');
-  ok(C.importFromSave(undefined) === false && C.importFromSave(null) === false && C.selectedId() === 'emma', 'older save (no character key) changes nothing');
+  C._reset(mem()); C.setSelected('ariel');
+  ok(C.importFromSave(undefined) === false && C.importFromSave(null) === false && C.selectedId() === 'ariel', 'older save (no character key) changes nothing');
   // newest wins
   const t = C.profile().updated;
-  ok(C.importFromSave({ v: 1, id: 'ariel', updated: t - 1000 }) === false && C.selectedId() === 'emma', 'an older save does not undo the fresh pick');
-  ok(C.importFromSave({ v: 1, id: 'ariel', updated: t + 1000 }) === true && C.selectedId() === 'ariel', 'a newer save is adopted');
+  ok(C.importFromSave({ v: 1, id: 'emma', updated: t + 1000 }) === true && C.selectedId() === 'ariel', '(t2006u) a newer save that picked Emma is adopted but resolves to Ariel');
+  ok(C.importFromSave({ v: 1, id: 'ariel', updated: t + 2000 }) === true && C.selectedId() === 'ariel', 'a newer save is adopted');
   ok(JSON.parse(JSON.stringify(C.exportForSave())).id === 'ariel', 'exportForSave is JSON-safe');
-  let seen = 0; const off = C.onChange(() => seen++); C.setSelected('emma'); ok(seen === 1, 'onChange fires on selection'); off(); C.setSelected('ariel'); ok(seen === 1, 'unsubscribed');
+  let seen = 0; const off = C.onChange(() => seen++); C.register(Object.assign({}, C.get('ariel'), { id: 'zed2', name: 'Zed2' })); C.setSelected('zed2'); ok(seen === 1, 'onChange fires on selection'); C.unregister('zed2'); off(); C.setSelected('ariel'); ok(seen === 1, 'unsubscribed');
 }
 
 // ── 3. wiring

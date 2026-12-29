@@ -261,6 +261,8 @@
       wheel.appendChild(b);
     });
     const dots = $('cs-dots'); if (dots) { dots.textContent = ''; W.DMChars.list().forEach(() => dots.appendChild(D.createElement('i'))); }
+    // (t2006u) one playable Articren (Ariel): no page dots and no swipe hint, the wheel is a single centred card
+    { const solo = W.DMChars.list().length <= 1, hint = $('cs-hint'); if (dots) dots.style.display = solo ? 'none' : ''; if (hint) hint.style.display = solo ? 'none' : ''; const wh = $('cs-wheel'); if (wh) wh.classList.toggle('cs-solo', solo); }
     W.DMChars.list().forEach((d) => paintCard(d.id));
   }
   function paintCard(id) {
