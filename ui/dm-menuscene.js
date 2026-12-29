@@ -597,7 +597,7 @@
       /* hair: build via buildHair directly so nothing leaks into window.DART_HAIR */
       let hair = null;
       (async () => { try {
-        const [mod, buf] = await Promise.all([import('../hair_strands.js?v=392'), fetch(HAIR_URL).then(r => { if (!r.ok) throw new Error('hair ' + r.status); return r.arrayBuffer(); })]);
+        const [mod, buf] = await Promise.all([import('../hair_strands.js?v=399'), fetch(HAIR_URL).then(r => { if (!r.ok) throw new Error('hair ' + r.status); return r.arrayBuffer(); })]);
         if (MS.disposed) return;
         hair = mod.buildHair({ root, bones, mixer: C.mixer }, THREE, buf, { getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15 } });
         try { if (window.DMMenuWorld && DMMenuWorld.protectHair) DMMenuWorld.protectHair(root); } catch (e) {}
@@ -728,7 +728,7 @@
         const initHands = def && def.defaultHands ? (() => { const m = {}; for (const k in def.defaultHands) { const q = def.defaultHands[k]; if (Array.isArray(q) && q.length >= 4) m[k] = new THREE.Quaternion(q[0], q[1], q[2], q[3]); } return m; })() : null;
         const X = { id: def.id, def, holder: h, root: r, bones: bn, rest: rs, C: Cb, P: Pb, hipsRoot: hr, ankleUp: up, ankleDown: dn, mir: -1, handDown: false, hands: initHands, hair: null };
         (async () => { try {
-          const [mod, buf, cfg] = await Promise.all([import('../hair_strands.js?v=392'), fetch(def.hair.url).then(rr => { if (!rr.ok) throw new Error('hair ' + rr.status); return rr.arrayBuffer(); }),
+          const [mod, buf, cfg] = await Promise.all([import('../hair_strands.js?v=399'), fetch(def.hair.url).then(rr => { if (!rr.ok) throw new Error('hair ' + rr.status); return rr.arrayBuffer(); }),
             def.hair.configUrl ? fetch(def.hair.configUrl).then(rr => rr.ok ? rr.json() : null).catch(() => null) : Promise.resolve(null)]);
           if (MS.disposed || (B !== X && C3 !== X)) return;   // (v390) Anya's groom attaches too
           X.hair = mod.buildHair({ root: r, bones: bn, mixer: Cb.mixer }, THREE, buf, { config: cfg || undefined, character: true, getStrandFraction: () => sc.hair, getGravityScale: () => 1, getCollisionTier: () => sc.hairTier, segments: lowTier ? 0 : 20, params: { windGust: 0.15 } });
@@ -791,11 +791,13 @@
       /* camera + render loop */
       const clock = new THREE.Clock(); let t = 0, last = performance.now(), ema = 16, adj = 0, menuT = -1, framesSeen = 0;
       // iOS reports the new size late after a rotation: refit now and again as it settles; the loop also refits whenever the canvas box differs from what was last applied
-      let lw = 0, lh = 0, settle = [];
-      const onResize = () => { fit(); lw = cv.clientWidth; lh = cv.clientHeight; settle.forEach(clearTimeout); settle = [120, 350, 800, 1600].map(ms => setTimeout(() => { if (!MS.disposed) { fit(); lw = cv.clientWidth; lh = cv.clientHeight; } }, ms)); adj = -120; ema = 16; };
+      // ResizeObserver avoids per-frame clientWidth/Height layout reads (pattern adapted from dartsolarpunk/coral)
+      let lw = 0, lh = 0, settle = [], _cvDirty = false, _cvRO = null;
+      const onResize = () => { _cvDirty = false; fit(); lw = cv.clientWidth; lh = cv.clientHeight; settle.forEach(clearTimeout); settle = [120, 350, 800, 1600].map(ms => setTimeout(() => { if (!MS.disposed) { fit(); lw = cv.clientWidth; lh = cv.clientHeight; } }, ms)); adj = -120; ema = 16; };
       window.addEventListener('resize', onResize); window.addEventListener('orientationchange', onResize); if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
       const unwatchCv = (window.DMBootFit && window.DMBootFit.watchCanvas) ? window.DMBootFit.watchCanvas(cv, onResize) : null;
-      fit();
+      if (typeof ResizeObserver !== 'undefined') { try { _cvRO = new ResizeObserver(() => { _cvDirty = true; }); _cvRO.observe(cv); } catch (e) {} }
+      fit(); lw = cv.clientWidth; lh = cv.clientHeight;
       const par = { x: 0, y: 0, tx: 0, ty: 0 };
       const onPtr = (e) => { const p = e.touches ? e.touches[0] : e; if (!p) return; par.tx = (p.clientX / window.innerWidth - 0.5); par.ty = (p.clientY / window.innerHeight - 0.5); };
       window.addEventListener('pointermove', onPtr, { passive: true });
@@ -1434,7 +1436,7 @@ IN.D.copy(IN.Dl); b.localToWorld(IN.D); IN.D.y += 0.03;
         tAlive = alive; trail.visible = alive > 0;
       };
       const trailClear = () => { tage.fill(9); tcol.fill(0); tAcc = 0; tAlive = 0; trail.visible = false; };
-      let raf = 0; const wind = new THREE.Vector3();
+      let raf = 0; const wind = new THREE.Vector3(); const _msLookOpts = { THREE: null, scene: null, env: 'menu' };
       const loop = (now) => {
         raf = requestAnimationFrame(loop); MS._raf = raf;
         if (MS.paused || document.hidden) { last = now; return; }
@@ -1498,8 +1500,10 @@ IN.D.copy(IN.Dl); b.localToWorld(IN.D); IN.D.y += 0.03;
           camera.lookAt(tmpA);
         } else camera.lookAt(TARGET);
         if (MS._dbg) { camera.position.copy(MS._dbg.pos); camera.lookAt(MS._dbg.target); }
-        if (cv.clientWidth !== lw || cv.clientHeight !== lh) { lw = cv.clientWidth; lh = cv.clientHeight; if (lw > 1) { fit(); adj = -120; ema = 16; } }
-        try { if (window.DMCharLook) window.DMCharLook.tick(dt, { THREE, scene: (DU && DU.inBay && DU.bay) ? DU.bay.scene : scene, env: 'menu' }); } catch (e) {}
+        if (_cvDirty) { _cvDirty = false; const cw = cv.clientWidth, ch = cv.clientHeight; if (cw !== lw || ch !== lh) { lw = cw; lh = ch; if (lw > 1) { fit(); adj = -120; ema = 16; } } }
+        // Zero-alloc reusable options object (pattern adapted from dartsolarpunk/coral)
+        _msLookOpts.THREE = THREE; _msLookOpts.scene = (DU && DU.inBay && DU.bay) ? DU.bay.scene : scene;
+        try { if (window.DMCharLook) window.DMCharLook.tick(dt, _msLookOpts); } catch (e) {}
         try { if (window.DMSceneLight) { DMSceneLight.apply(scene, renderer, THREE); if (DU && DU.inBay && DU.bay) DMSceneLight.apply(DU.bay.scene, renderer, THREE); } } catch (e) {}
         if (draw !== false) { if (IN.on || framesSeen < 4 || (framesSeen % 3) === 0) renderer.shadowMap.needsUpdate = true; if (DU && DU.inBay && DU.bay) renderer.render(DU.bay.scene, DU.bay.cam); else renderer.render(scene, camera); }
         if (++framesSeen === 3 && !MS.ready) { MS.ready = true; cv.classList.add('ms-in'); document.dispatchEvent(new CustomEvent('menuscene-ready')); try { const mv = document.querySelector('.menu-version'); if (mv && !/scene b/.test(mv.textContent)) mv.textContent += ' · scene b7'; } catch (e) {} info('ready (' + (renderer.backend && renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2') + ', pr ' + pr.toFixed(2) + ')'); }
@@ -1591,7 +1595,7 @@ IN.D.copy(IN.Dl); b.localToWorld(IN.D); IN.D.y += 0.03;
       };
       MS._ctx = { introStart, introReset, introPrecompile, intro: IN, duo: () => DU, pilots: () => [A, B, C3], duoReady: () => { try { return DUO_READY(); } catch (e) { return false; } }, loadClips: () => Promise.all([loadClips(A), loadClips(B)]), focus: startFocus, FOC, renderer, scene, camera, hair: () => hair, pose, setMenuOpen: () => { menuT = t; }, cv, holder, root, boulder, ground, P, bones, seek: (...a) => MS._seek && MS._seek(...a), debugLaunch: (...a) => MS._debugLaunch && MS._debugLaunch(...a) };
       MS.dispose = function () {
-        MS.disposed = true; MS.ready = false; cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); window.removeEventListener('orientationchange', onResize); window.removeEventListener('pointermove', onPtr); window.removeEventListener('pointerdown', onDown); window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp);
+        MS.disposed = true; MS.ready = false; cancelAnimationFrame(raf); window.removeEventListener('resize', onResize); window.removeEventListener('orientationchange', onResize); window.removeEventListener('pointermove', onPtr); window.removeEventListener('pointerdown', onDown); window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); if (_cvRO) { try { _cvRO.disconnect(); } catch (e) {} _cvRO = null; }
         try { if (window.visualViewport) window.visualViewport.removeEventListener('resize', onResize); if (unwatchCv) unwatchCv(); } catch (e) {}
         try { hair && hair.dispose && hair.dispose(); } catch (e) {}
         try { if (B && B.hair && B.hair.dispose) B.hair.dispose(); } catch (e) {}
