@@ -1,0 +1,82 @@
+/* dm-graphics.css — JOTS HUD: Coral-adapted graphics menus (flat DOM).
+ * Layout adapted from dartsolarpunk/coral src/game/hud.css.js (settings sheet: right-edge panel,
+ * header + close, cyan h3 section headings, .row label/control rows, .seg segmented groups,
+ * .sw switches, .wide buttons). Colours are JOTS theme variables (--acc-rgb, --cyan, --panel-rgb). */
+
+/* ── shared: section headings, rows, segmented groups, switches (Coral .sheet h3 / .row / .seg / .sw) ── */
+.dmg-sheet h3,.dmg-adv h3.dmg-h3{margin:18px 0 2px;font-family:var(--font-hud,sans-serif);font-size:.62rem;font-weight:600;letter-spacing:.22em;text-transform:uppercase;color:var(--cyan);}
+.dmg-adv h3.dmg-h3{padding-bottom:4px;border-bottom:1px solid rgba(var(--acc-rgb),.22);}
+.dmg-row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:50px;width:100%;}
+.dmg-txt{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.dmg-lbl{font-family:var(--font-body,sans-serif);font-size:.76rem;color:var(--text);}
+.dmg-sub{font-family:var(--font-mono,monospace);font-size:.52rem;color:var(--text-dim);}
+.dmg-seg{display:flex;flex:1 1 auto;max-width:280px;min-width:0;background:rgba(2,8,20,.55);border:1px solid rgba(var(--acc-rgb),.22);border-radius:18px;padding:3px;gap:2px;}
+.dmg-seg button{flex:1 1 0;min-width:0;height:34px;padding:0 4px;border:0;border-radius:15px;background:transparent;cursor:pointer;
+  font-family:var(--font-hud,sans-serif);font-size:.52rem;font-weight:600;letter-spacing:.06em;color:var(--text-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .18s,color .18s;}
+.dmg-seg button.on{background:linear-gradient(120deg,rgba(var(--acc-rgb),.95),rgba(var(--acc-rgb),.6));color:#fff;box-shadow:0 0 10px rgba(var(--acc-rgb),.45);}
+.dmg-seg button:focus-visible,.dmg-sw:focus-visible,.dmg-wide:focus-visible,.dmg-close:focus-visible{outline:2px solid var(--cyan);outline-offset:2px;}
+.dmg-seg button[hidden]{display:none;}
+.dmg-sw{position:relative;flex:none;width:54px;height:30px;border:0;border-radius:15px;background:rgba(2,8,20,.65);box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.25);cursor:pointer;transition:background .2s;}
+.dmg-knob{position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:50%;background:var(--text-dim);transition:transform .2s,background .2s;}
+.dmg-sw[aria-checked="true"]{background:linear-gradient(120deg,rgba(var(--acc-rgb),.95),rgba(var(--acc-rgb),.6));}
+.dmg-sw[aria-checked="true"] .dmg-knob{transform:translateX(24px);background:#fff;}
+.dmg-sw:disabled{opacity:.45;cursor:default;}
+
+/* ── Quick Graphics sheet (right edge, like Coral's settings sheet) ── */
+#dmg-quick{position:fixed;top:0;bottom:0;right:0;z-index:6500;box-sizing:border-box;width:min(420px,100vw);
+  padding:calc(18px + env(safe-area-inset-top,0px)) calc(20px + env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) 22px;
+  overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  background:linear-gradient(200deg,rgba(var(--panel-rgb),.97),rgba(4,10,22,.98) 55%,rgba(2,6,16,.99));
+  border-left:1px solid rgba(var(--acc-rgb),.45);border-radius:28px 0 0 14px;box-shadow:-18px 0 40px rgba(0,0,0,.45);
+  color:var(--text);transform:translateX(104%);visibility:hidden;transition:transform .3s cubic-bezier(.2,.8,.2,1),visibility 0s .3s;}
+#dmg-quick[hidden]{display:block;}
+#dmg-quick.open{transform:none;visibility:visible;transition:transform .3s cubic-bezier(.2,.8,.2,1);}
+#dmg-quick .dmg-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;}
+#dmg-quick .dmg-head h2{margin:0;font-family:var(--font-hud,sans-serif);font-size:.95rem;font-weight:900;letter-spacing:.18em;color:var(--cyan);text-shadow:0 0 14px rgba(var(--acc-rgb),.5);}
+#dmg-quick .dmg-close{width:40px;height:40px;border-radius:50%;border:1px solid rgba(var(--acc-rgb),.4);background:rgba(var(--acc-rgb),.08);color:var(--cyan);font-size:.9rem;cursor:pointer;}
+#dmg-quick .dmg-now{margin:2px 0 0;font-family:var(--font-mono,monospace);font-size:.58rem;letter-spacing:.1em;color:var(--gold,var(--cyan));}
+#dmg-quick .dmg-wide{display:block;width:100%;height:44px;margin-top:10px;border-radius:22px 22px 22px 8px;border:1px solid rgba(var(--acc-rgb),.45);
+  background:rgba(var(--acc-rgb),.16);color:var(--cyan);font-family:var(--font-hud,sans-serif);font-size:.6rem;font-weight:700;letter-spacing:.16em;cursor:pointer;}
+#dmg-quick .dmg-wide.dmg-quiet{background:transparent;color:var(--text-dim);border-color:rgba(var(--acc-rgb),.25);}
+#dmg-quick .dmg-wide.dmg-done{background:rgba(var(--acc-rgb),.3);color:#fff;}
+#dmg-quick .dmg-wide:hover{filter:brightness(1.2);}
+@media (prefers-reduced-motion:reduce){#dmg-quick,#dmg-quick.open{transition:none;}}
+/* short landscape phones: tighter rows so Graphics + Resolution fit without scrolling */
+@media (max-height:430px) and (orientation:landscape){
+  #dmg-quick{width:min(400px,62vw);padding-top:calc(10px + env(safe-area-inset-top,0px));padding-bottom:calc(10px + env(safe-area-inset-bottom,0px));}
+  #dmg-quick .dmg-row{min-height:40px;}
+  #dmg-quick .dmg-seg button{height:30px;}
+  #dmg-quick h3{margin-top:8px;}
+}
+/* narrow portrait: rows stack label over control */
+@media (max-width:420px){
+  #dmg-quick .dmg-row{flex-wrap:wrap;gap:6px;padding:6px 0;}
+  #dmg-quick .dmg-seg{max-width:none;flex-basis:100%;}
+}
+
+/* ── Advanced settings modal: segmented controls replace the visible selects ── */
+.dmg-adv select.dmg-native{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;overflow:hidden;}
+.dmg-adv .setting-row{gap:12px;}
+.dmg-adv .dmg-adv-seg{flex:0 1 290px;}
+.dmg-adv .dmg-adv-seg button{height:30px;font-size:.5rem;}
+.dmg-adv .modal-footer{flex-wrap:wrap;}
+@media (max-width:520px){
+  .dmg-adv .setting-row:has(.dmg-adv-seg){flex-wrap:wrap;}
+  .dmg-adv .dmg-adv-seg{flex-basis:100%;max-width:none;}
+}
+
+/* ── main-menu GRAPHICS entry: only where the right-panel GRAPHICS mini button is hidden ── */
+#screen-menu .mm-stack .menu-btn.dmg-menu-entry{display:none;}
+@media (max-width:700px) and (orientation:portrait){#screen-menu .mm-stack .menu-btn.dmg-menu-entry{display:flex;}}
+@media (max-height:480px) and (orientation:landscape){#screen-menu .mm-stack .menu-btn.dmg-menu-entry{display:flex;}}
+
+/* ── Map-level HUD audit (Wave 3): the terrain (#surface-overlay) and atmosphere (#atmo-overlay) layers are position:fixed siblings of
+   #screen-flight, not children, so MENU from a walk / sky level left their buttons on top of the main menu. Hide them whenever the
+   stamped screen is not flight. Display only: PW.mode and the inline display are untouched, so RESUME GAME shows the same level again.
+   Pure CSS on the attribute goScreen already stamps: no per-frame DOM reads or writes. */
+body[data-dm-screen]:not([data-dm-screen="flight"]) #surface-overlay,
+body[data-dm-screen]:not([data-dm-screen="flight"]) #atmo-overlay,
+/* Bird Temple hub + altar game and the Journal are body-level (position:fixed) dialogs opened from in-game buttons only */
+body[data-dm-screen]:not([data-dm-screen="flight"]) #temple-hub-modal.open,
+body[data-dm-screen]:not([data-dm-screen="flight"]) #altar-game-modal.open,
+body[data-dm-screen]:not([data-dm-screen="flight"]) #dm-journal.open{display:none !important;}
