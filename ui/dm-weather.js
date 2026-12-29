@@ -51,6 +51,7 @@
 
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
   function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+  function fin(v, d) { const n = +v; return Number.isFinite(n) ? n : d; }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function smoothstep(e0, e1, x) { let t = (x - e0) / (e1 - e0); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
   function damp(a, b, lambda, dt) { return lerp(a, b, 1 - Math.exp(-lambda * dt)); }
@@ -141,7 +142,7 @@
       set clock(v) { S.clock = !!v; },
 
       /** Reference position (player) used for temperature lapse and lightning placement. No allocation. */
-      setReference(x, y, z) { px = +x || 0; py = +y || 0; pz = +z || 0; S.altitude = py; },
+      setReference(x, y, z) { px = fin(x, 0); py = fin(y, 0); pz = fin(z, 0); S.altitude = py; },
 
       /**
        * Blend to a preset in 'seconds' (default 8). seconds === 0 snaps now, wetness and snow included.
@@ -151,7 +152,7 @@
         if (name === 'auto' || name === 'Auto') { S.auto = true; hold = 8; return api; }
         const P = PRESETS[name];
         if (!P) return api;
-        if (seconds == null) seconds = 8;
+        seconds = seconds == null ? 8 : Math.max(0, fin(seconds, 8));
         for (let i = 0; i < NK; i++) { from[i] = cur[i]; to[i] = P[KEYS[i]]; }
         S.name = S.target = name;
         hold = 60 + R() * 60;
@@ -171,11 +172,12 @@
 
       /** Move the clock. seconds > 0 sweeps there like a time lapse (shortest way round). */
       setHour(h, seconds) {
-        h = wrap24(+h || 0);
-        if (!seconds) { S.hour = h; hk = 1; force = true; S.temperature = tempTarget(); updateSky(); return api; }
+        h = wrap24(fin(h, S.hour));
+        const sec = fin(seconds, 0);
+        if (!(sec > 0)) { S.hour = h; hk = 1; force = true; S.temperature = tempTarget(); updateSky(); return api; }
         hourFrom = S.hour; hourTo = h;
         if (h - S.hour > 12) hourTo -= 24; else if (S.hour - h > 12) hourTo += 24;
-        hk = 0; hdur = seconds;
+        hk = 0; hdur = sec;
         return api;
       },
 
@@ -257,8 +259,8 @@
     }
 
     function step(dt) {
-      if (!(dt > 0)) dt = 0;
-      if (dt > 1) dt = 1;
+      if (!Number.isFinite(dt) || dt <= 0) dt = 0;
+      else if (dt > 1) dt = 1;
       // director blend
       if (k < 1) {
         k = Math.min(1, k + dt / dur);

@@ -24,6 +24,7 @@
   const BODY = 1.7;
 
   function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+  function fin(v, d) { const n = +v; return Number.isFinite(n) ? n : d; }
   function smoothstep(e0, e1, x) { let t = (x - e0) / (e1 - e0); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
 
   function makeOut() {
@@ -41,7 +42,7 @@
    */
   function swimState(y, seaY, floorY, out) {
     const o = out || _scratch;
-    y = +y || 0; seaY = +seaY || 0; floorY = +floorY || 0;
+    y = fin(y, 0); seaY = fin(seaY, 0); floorY = fin(floorY, 0);
     const column = seaY - floorY;                 // water depth over the floor
     const feetDepth = seaY - y;                   // > 0 when the feet are below the surface
     const headDepth = seaY - (y + EYE);           // > 0 when the head is below the surface
@@ -74,10 +75,10 @@
     o.waterlineDistort = column > 0.02 ? Math.exp(-q * q * 2.2) : 0;
 
     // sun shafts: strongest just under the surface, fading with depth, none above water or at night (caller scales by sun)
-    if (headDepth > -0.05 && column > 0.02 && mode !== 'dry') {
+    if (headDepth > -0.10 && column > 0.02 && mode !== 'dry') {
       const below = headDepth > 0 ? headDepth : 0;
-      o.shafts = Math.exp(-below * 0.085) * smoothstep(-0.05, 0.25, headDepth + 0.05);
-      if (mode !== 'dive') o.shafts *= 0.35; // looking down from the surface: faint shafts
+      // Continuous smooth ramp across the waterline (no step discontinuity at headDepth === 0)
+      o.shafts = Math.exp(-below * 0.085) * smoothstep(-0.10, 0.25, headDepth);
     } else o.shafts = 0;
 
     // depth absorption (Beer-Lambert, red goes first) from coral deepglsl deepDown coefficients
@@ -169,12 +170,13 @@
       const o = i * STRIDE, D = this.data;
       if (D[o + 11] > 0) this.recycled++;
       else this.alive++;
-      D[o] = x; D[o + 1] = y; D[o + 2] = z;
-      D[o + 3] = vx || 0; D[o + 4] = vy || 0; D[o + 5] = vz || 0;
+      D[o] = fin(x, 0); D[o + 1] = fin(y, 0); D[o + 2] = fin(z, 0);
+      D[o + 3] = fin(vx, 0); D[o + 4] = fin(vy, 0); D[o + 5] = fin(vz, 0);
       D[o + 6] = 0;
       const k = kind ? 1 : 0;
-      D[o + 7] = life > 0 ? life : (k ? 1.4 + 1.4 * this._rand() : 5 + 3 * this._rand());
-      D[o + 8] = size > 0 ? size : (k ? 0.22 : 0.012);
+      const lf = fin(life, 0), sz = fin(size, 0);
+      D[o + 7] = lf > 0 ? lf : (k ? 1.4 + 1.4 * this._rand() : 5 + 3 * this._rand());
+      D[o + 8] = sz > 0 ? sz : (k ? 0.22 : 0.012);
       D[o + 9] = k;
       D[o + 10] = this._rand();
       D[o + 11] = 1;
@@ -185,7 +187,8 @@
 
     bubble(x, y, z, vx, vy, vz, size) { return this.emit(x, y, z, vx, vy, vz, size, 0); }
     silt(x, y, z, k) {
-      k = k == null ? 0.5 : k;
+      x = fin(x, 0); y = fin(y, 0); z = fin(z, 0);
+      k = clamp01(k == null ? 0.5 : fin(k, 0.5));
       const n = Math.round(2 + 3 * k);
       let last = -1;
       for (let i = 0; i < n; i++) {
@@ -198,9 +201,9 @@
 
     /** Advance all live particles. Bubbles pop when they reach seaY. Returns live count. */
     step(dt, seaY) {
-      if (!(dt > 0)) dt = 0;
-      if (dt > 0.25) dt = 0.25;
-      const D = this.data, top = seaY == null ? Infinity : seaY;
+      if (!Number.isFinite(dt) || dt <= 0) dt = 0;
+      else if (dt > 0.25) dt = 0.25;
+      const D = this.data, sTop = seaY == null ? Infinity : +seaY, top = Number.isFinite(sTop) ? sTop : Infinity;
       let live = 0;
       for (let i = 0; i < this.capacity; i++) {
         const o = i * STRIDE;
