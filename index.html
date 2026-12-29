@@ -221,6 +221,7 @@ if(location.search.indexOf('debug')!==-1){
 <script src="ui/dm-spawn.js?v=314"></script>   <!-- (v314) DMSpawn: new-game spawn in interstellar space near Sol + the arrival push-out from every world's hand-off radius -->
 <script src="ui/dm-pw-handoff.js?v=299"></script>   <!-- (v299) the space -> surface hand-off policy: pre-build hidden from PWS_OPEN, show the world + minimap globe at the DMAtmoShell perimeter (Worlds) -->
 <script src="ui/dm-space-handoff.js?v=393"></script>   <!-- (Coral/VU Cosmos) seamless vacuum <-> outer limb <-> inner sky <-> terrain atmosphere handoff -->
+<script src="ui/dm-universe.js?v=398"></script>   <!-- (Cosmos Slice 3) DMUniverse: seeded Visible Universe 5-tier procedural clusters / galaxies / systems / habitable worlds (ids "vu-…", layered beside the canonical catalog) -->
 <script>/* (v136) no-op stub so the flight loop can never throw if dm-perf.js failed to load */
 window.DMPerf=window.DMPerf||{on:false,b(){},e(){},mark(){},measure(n,f){return f();},frame(){},stats(){return {fps:0,avgMs:0,p95Ms:0,worstMs:0,minFps:0,cpu:{},gpu:null,sparse:null};},show(){},hide(){}};</script>
 <script>/* (v236) always-on frame-phase clock for the perf log: EMA of the main-thread ms spent in each phase of a frame (logic / world tick / scene render / atmosphere pass / HUD …),
@@ -6286,6 +6287,7 @@ function _ttCurSysName(){ return window._curSystem?window._curSystem.name:(_qtCu
 function _ttGalName(key){
   if(key==='milkyway') return 'Milky Way';
   const g=(typeof VISITABLE_GALAXIES!=='undefined'?VISITABLE_GALAXIES:[]).find(x=>galaxyKey(x.n)===key);
+  if(!g){ try{ const vn=window.DMUniverse&&DMUniverse.galaxyName(key); if(vn) return vn; }catch(e){} }   // (Cosmos Slice 3)
   return g?g.n.replace(/\s*\(.+\)/,''):key;
 }
 // Plot to a destination by name in the system you're in.
@@ -6368,9 +6370,18 @@ function _ttSeededKids(gal,e){
   if(sys.ariel){ const a=_ah(); if(a) return a.treeKids(gal,e,_ttGoBody); }
   const out=[{id:'sys:'+gal+':'+e.name+':*',icon:'⭐',label:e.name,meta:(sys.starType||e.star||'Star'),body:e.name,go:()=>_ttGoBody(gal,e.name,sys,e.name),kids:null}];
   bodies.forEach(bd=>out.push({id:'sys:'+gal+':'+bd.name,icon:bd.landable?'🪐':'🟠',label:bd.name,
-    meta:(bd.type||'Planet')+(bd.moons?' · '+bd.moons+(bd.moons>1?' moons':' moon'):'')+(bd.landable?' · landable':''),
+    meta:(bd.type||'Planet')+(bd.moons?' · '+bd.moons+(bd.moons>1?' moons':' moon'):'')+(bd.landable?' · landable':'')+(bd.habitable?' · habitable':''),
     body:bd.name,go:()=>_ttGoBody(gal,e.name,sys,bd.name),kids:null}));
   return out;
+}
+// (Cosmos Slice 3) procedural clusters → galaxies, appended after every canonical galaxy.
+function _ttUniverseRoots(cur){
+  const U=window.DMUniverse; if(!U) return [];
+  let clusters=[]; try{ clusters=U.getClusterCatalog()||[]; }catch(e){ return []; }
+  if(!clusters.length) return [];
+  return [{id:'vu:clusters',icon:'✦',label:'Procedural clusters',meta:clusters.length+' seeded clusters',count:clusters.length,kids:()=>clusters.map(cl=>({id:'vu:cl:'+cl.id,icon:'✧',label:cl.name,meta:cl.galaxyCount+' galaxies',count:cl.galaxyCount,
+    kids:()=>U.getClusterGalaxies(cl.cellId).map(g=>({id:'gal:'+g.travelId,icon:'🌌',label:g.name,meta:g.travelId===cur?'You are here':g.type+(g.arms?' · '+g.arms+' arms':''),here:g.travelId===cur,galNode:true,
+      go:()=>_qtJumpToGalaxy(g.travelId,g.name,cl.name),kids:()=>_ttGalaxyKids(g.travelId)}))}))}];
 }
 function _ttSystems(gal){
   let list=[];
@@ -6451,6 +6462,7 @@ function _ttRoots(){
   (typeof VISITABLE_GALAXIES!=='undefined'?VISITABLE_GALAXIES:[]).forEach(g=>gs.push({key:galaxyKey(g.n),name:g.n.replace(/\s*\(.+\)/,''),dist:g.dist||''}));
   const roots=gs.map(g=>({id:'gal:'+g.key,icon:'🌌',label:g.name,meta:g.key===cur?'You are here':g.dist,here:g.key===cur,galNode:true,
     go:()=>_qtJumpToGalaxy(g.key,g.name,g.dist),kids:()=>_ttGalaxyKids(g.key)}));
+  try{ roots.push(..._ttUniverseRoots(cur)); }catch(e){}   // (Cosmos Slice 3)
   const a=_ah(); if(a) roots.unshift(a.rootNode());   // Return Home
   return roots;
 }
@@ -15158,6 +15170,16 @@ function buildIntergalactic(group,fid){
 
     gmGalaxyLODs.push({def:g,gid,gName,group:gx,far,mid,near,nearBuilt:false,curLOD:'far',center:new THREE.Vector3(g.x,g.y,g.z),fid});
   });
+  // (Cosmos Slice 3) seeded procedural cluster galaxies in the deep field — appended, canonical neighbors untouched.
+  try{ (window.DMUniverse?DMUniverse.getMapGalaxies(16):[]).forEach(g=>{
+    const gx=new THREE.Group();gx.position.set(g.x,g.y,g.z);group.add(gx);
+    const far=new THREE.Group();far.add(makeGlowSprite('rgba(170,190,255,0.7)',g.r*1.6));gx.add(far);
+    const mid=new THREE.Group();buildNamedGalaxyInto(mid,g,fid,1.0);mid.visible=false;gx.add(mid);
+    const near=new THREE.Group();near.visible=false;gx.add(near);
+    const hit=new THREE.Mesh(new THREE.SphereGeometry(g.r*0.9,8,8),new THREE.MeshBasicMaterial({visible:false}));
+    hit.userData={galaxyId:g.id,galaxyName:g.name,dist:g.dist};gx.add(hit);
+    gmGalaxyLODs.push({def:g,gid:g.id,gName:g.name,group:gx,far,mid,near,nearBuilt:false,curLOD:'far',center:new THREE.Vector3(g.x,g.y,g.z),fid});
+  }); }catch(e){ console.warn('vu map:',e); }
 
   // ── Deep-field background: thousands of distant galaxies as faint specks,
   // clustered (galaxies group into clusters/superclusters in the real cosmos).
@@ -15474,6 +15496,8 @@ function seedRand(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=M
 function hashStr(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
 
 function getGalaxySystems(galaxyId,galaxyName,count){
+  // (Cosmos Slice 3) procedural Visible Universe galaxies ("vu-…") come from DMUniverse — deterministic, never written to GALAXY_DB / saves.
+  try{ if(window.DMUniverse&&DMUniverse.isProceduralGalaxy(galaxyId)) return DMUniverse.getGalaxySystems(galaxyId)||{id:galaxyId,name:galaxyName||galaxyId,systems:[]}; }catch(e){}
   const g=_getGalaxySystemsBase(galaxyId,galaxyName,count);
   if(galaxyId==='lumenreach'){ const a=_ah(); if(a) a.patch(g); }   // Ariel's home galaxy: slot 0 is the fixed Veyra binary
   return g;
