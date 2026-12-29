@@ -142,4 +142,45 @@ const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 ok(html.indexOf('ui/dm-celestials.js') >= 0 && html.indexOf('ui/dm-celestials.js') < html.indexOf('ui/dm-sky.js'), 'celestials script loads beside dm-sky.js');
 ok(/const ATMO_DEFAULT_AGL\s*=\s*46/.test(html), 'ATMO_DEFAULT_AGL == 46');
 
+
+// regression: 42+ gathered bodies, unknown host, normalized galaxies, sky UV / depth / horizon
+{
+  const big = [{ px: 0, py: 0, pz: 0, radius: 8, color: 0xffffff, moon: false, rings: false, parent: -1, star: true, skip: false }];
+  for (let i = 0; i < 46; i++) big.push({ px: 30 + i * 7, py: 18, pz: 9, radius: 2, color: 0xaabbcc, moon: i % 5 === 0, rings: false, parent: 1, star: false, skip: false });
+  ok(big.length >= 42, 'fixture has 42+ bodies (' + big.length + ')');
+  const skySrc = fs.readFileSync(path.join(ROOT, 'ui/dm-sky.js'), 'utf8');
+  ok(/for \(let i = 0; i < 64; i\+\+\) recs\.push/.test(skySrc), 'gather pool holds 64 bodies so Sol (42) is not truncated');
+  ok(/uv\(\)\.sub\(0\.5\)\.mul\(4\.4\)/.test(skySrc) && !/uv\(\)\.sub\(0\.5\)\.mul\(2\.2\)/.test(skySrc), 'moon UV spans [-2.2, 2.2] so r = 1 matches angR and rings fit');
+  ok(/ringBand/.test(skySrc.slice(skySrc.indexOf('matM.opacityNode'), skySrc.indexOf('matM.opacityNode') + 900)), 'rings contribute to opacityNode');
+  ok(/depthWrite: false, depthTest: true \}\)/.test(skySrc), 'moon quads do not write depth');
+  ok(/Uu\.day\.mul\(Uu\.atm\)/.test(skySrc), 'daytime crescent limb uses day and atmos');
+  ok(/positionWorld\.sub\(W\.cameraPosition\)/.test(skySrc), 'nebula horizon uses camera-relative up');
+  ok(/W\.step\(W\.float\(k \+ 0\.5\), BU\.nNeb\)/.test(skySrc), 'Low-tier nebula gate is a hard step');
+
+  const U = Capi.create({ seed: 11 });
+  const uin = Object.assign({}, live, { bodies: big, nBodies: big.length, hostIndex: 1, tier: 'high', vx: 30, vy: 22, vz: 9 });
+  U.update(uin);
+  ok(U.count > 0 && U.count <= Capi.MAX_BODIES, '42+ body list still projects visible slots, count=' + U.count);
+  let moons = 0;
+  for (let i = 0; i < U.count; i++) if (U.kind[i] === 'moon') moons++;
+  ok(moons >= 1, 'host moons are kept when the host is indexed, moons=' + moons);
+
+  uin.hostIndex = -1;
+  U.update(uin);
+  let stray = 0;
+  for (let i = 0; i < U.count; i++) if (U.kind[i] === 'moon') stray++;
+  ok(stray === 0, 'hostIndex < 0 does not accept gathered moons, moons=' + stray);
+
+  let galOk = true;
+  for (const seed of [1, 7, 99, 424242, 1234567]) {
+    const Gset = Capi.create({ seed });
+    Gset.update(Object.assign({}, inp, { seed, live: false }));
+    for (const g of Gset.galaxies) {
+      const L = Math.hypot(g.dx, g.dy, g.dz);
+      if (Math.abs(L - 1) > 1e-5) galOk = false;
+    }
+  }
+  ok(galOk, 'galaxy directions are unit length');
+}
+
 console.log('celestials-unit', n, 'OK');

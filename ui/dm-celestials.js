@@ -99,6 +99,8 @@
         const z = rng() * 1.7 - 0.55, a = rng() * FULL_TURN, s = Math.sqrt(Math.max(0, 1 - z * z));
         const G = gal[i];
         G.dx = s * Math.cos(a); G.dy = z; G.dz = s * Math.sin(a);
+        const glen = Math.hypot(G.dx, G.dy, G.dz) || 1;
+        G.dx /= glen; G.dy /= glen; G.dz /= glen;
         const pa = rng() * FULL_TURN;
         // an in-sky axis perpendicular-ish to the direction
         let ax = Math.cos(pa), ay = (rng() - 0.5) * 0.6, az = Math.sin(pa);
@@ -217,7 +219,7 @@
             if (!b || i === host) continue;
             if (b.star || b.skip) continue;
             const isMoon = !!b.moon;
-            if (pass === 0) { if (!isMoon || (host >= 0 && b.parent !== host)) continue; }
+            if (pass === 0) { if (!isMoon || host < 0 || b.parent !== host) continue; }   // unknown host: do not accept every moon
             else { if (isMoon) continue; }
             const dx = b.px - vx, dy = b.py - vy, dz = b.pz - vz;
             const dist = Math.hypot(dx, dy, dz);

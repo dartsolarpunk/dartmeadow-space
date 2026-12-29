@@ -168,7 +168,7 @@ function _dmDisc(){ if(window.dmSoftDiscTex) return window.dmSoftDiscTex(); if(w
       cel.tier = celTier();
       cel.state = api.create({ seed: celSeed(), tier: cel.tier });
       const recs = [];
-      for (let i = 0; i < 32; i++) recs.push({ px: 0, py: 0, pz: 0, radius: 1, color: 0xb0b0b0, moon: false, rings: false, parent: -1, star: false, skip: false });
+      for (let i = 0; i < 64; i++) recs.push({ px: 0, py: 0, pz: 0, radius: 1, color: 0xb0b0b0, moon: false, rings: false, parent: -1, star: false, skip: false });
       cel.recs = recs;
       cel.inp = {
         timeDays: 0, lat: 0, lon: 0, sunX: 0, sunY: 1, sunZ: 0, tier: cel.tier, live: false,
@@ -197,11 +197,13 @@ function _dmDisc(){ if(window.dmSoftDiscTex) return window.dmSoftDiscTex(); if(w
           ring: W.uniform(0),
           fade: W.uniform(1),
           day: W.uniform(1),
+          atm: W.uniform(atmos ? 1 : 0),
         };
-        const matM = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: true, depthTest: true });
+        const matM = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, depthTest: true });   // never write depth from a transparent quad (a rectangular depth box would clip later draws)
         matM.fog = false;
         matM.colorNode = W.Fn(() => {
-          const p = W.uv().sub(0.5).mul(2.2);
+          // quad is 4.4 * dist * tan(angR) across, so uv span [-2.2, 2.2] puts the disc limb at r = 1 == angR
+          const p = W.uv().sub(0.5).mul(4.4);
           const l = W.length(p);
           const disc = W.smoothstep(W.float(1.04), W.float(0.96), l);
           const nz = W.sqrt(W.float(1).sub(l.mul(l)).max(0));
@@ -215,11 +217,19 @@ function _dmDisc(){ if(window.dmSoftDiscTex) return window.dmSoftDiscTex(); if(w
           return rgb.mul(Uu.vis).mul(Uu.fade);
         })();
         matM.opacityNode = W.Fn(() => {
-          const p = W.uv().sub(0.5).mul(2.2);
+          const p = W.uv().sub(0.5).mul(4.4);
           const l = W.length(p);
           const disc = W.smoothstep(W.float(1.04), W.float(0.96), l);
+          const nz = W.sqrt(W.float(1).sub(l.mul(l)).max(0));
+          const ndl = p.x.mul(Uu.lit.x).add(p.y.mul(Uu.lit.y)).add(nz.mul(Uu.lit.z));
+          const lit = W.smoothstep(W.float(-0.10), W.float(0.16), ndl);
+          // daytime + atmosphere: the unlit limb blends into the blue sky instead of a black disc.
+          // night (day ~ 0) or airless (atm = 0): the dark limb stays opaque and covers the stars behind it.
+          const dayWash = Uu.day.mul(Uu.atm);
+          const limbA = W.mix(W.float(1), lit.mul(0.92).add(0.04), dayWash);
           const halo = W.exp(l.sub(1).max(0).mul(-2.4)).mul(W.smoothstep(W.float(2.15), W.float(1.0), l)).mul(0.35);
-          return disc.add(halo).mul(Uu.vis).mul(Uu.fade).min(1);
+          const ringBand = W.smoothstep(W.float(0.10), W.float(0.0), W.abs(p.y.mul(1.7).add(p.x.mul(0.15)))).mul(W.smoothstep(W.float(1.15), W.float(1.35), l)).mul(W.smoothstep(W.float(2.05), W.float(1.7), l)).mul(Uu.ring);
+          return disc.mul(limbA).add(halo).add(ringBand.mul(0.7)).mul(Uu.vis).mul(Uu.fade).min(1);
         })();
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matM);
         mesh.frustumCulled = false; mesh.renderOrder = -7.4; mesh.raycast = () => {};
@@ -248,7 +258,8 @@ function _dmDisc(){ if(window.dmSoftDiscTex) return window.dmSoftDiscTex(); if(w
       bmat.fog = false;
       bmat.colorNode = W.Fn(() => {
         const d = W.normalize(W.positionLocal);
-        const h = d.y;
+        // local ground horizon: world/camera-relative up, not the rotated celestial declination
+        const h = W.normalize(W.positionWorld.sub(W.cameraPosition)).y;
         const horiz = W.smoothstep(W.float(-0.02), W.float(0.18), h);
         const day = BU.day;
         // daytime: subtle but readable; night: rich. airmass-like horizon fade.
@@ -266,7 +277,7 @@ function _dmDisc(){ if(window.dmSoftDiscTex) return window.dmSoftDiscTex(); if(w
         };
         let col = W.vec3(0, 0, 0);
         for (let k = 0; k < 4; k++) {
-          const on = W.smoothstep(W.float(k - 0.01), W.float(k + 0.01), BU.nNeb.sub(0.5).add(0.5));
+          const on = W.step(W.float(k + 0.5), BU.nNeb);
           const nd = BU.nd[k];
           const ang = W.acos(W.dot(d, nd).clamp(-1, 1));
           const fall = W.exp(ang.mul(ang).div(BU.ns[k].mul(BU.ns[k]).max(1e-4)).negate());
@@ -407,6 +418,7 @@ function _dmDisc(){ if(window.dmSoftDiscTex) return window.dmSoftDiscTex(); if(w
         M.U.ring.value = st.kind[i] === 'ringed' ? 1 : 0;
         M.U.fade.value = fade;
         M.U.day.value = day;
+        M.U.atm.value = atmos ? 1 : 0;
         const dist = M.r;
         const sz = 2.2 * dist * Math.tan(Math.max(0.004, st.angR[i])) * 2;
         M.mesh.scale.set(sz, sz, 1);
