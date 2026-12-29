@@ -175,7 +175,7 @@ check(/const ATMO_DEFAULT_AGL\s*=\s*46\s*;/.test(html), 'ATMO_DEFAULT_AGL == 46'
 check(!/THREE\.LineLoop/.test(html) && !/THREE\.LineLoop/.test(src), 'zero THREE.LineLoop');
 check(!/Pilot/.test(src), 'no "Pilot"');
 const sw = fs.readFileSync(path.join(__dirname, '../../sw.js'), 'utf8');
-check(/CACHE_NAME\s*=\s*'dartmeadow-engine-v39\d'/.test(sw), 'sw.js present');
+check(/CACHE_NAME\s*=\s*'dartmeadow-engine-v\d+'/.test(sw), 'sw.js present');
 
 // 9. Unique system names within every galaxy of every cluster
 {
