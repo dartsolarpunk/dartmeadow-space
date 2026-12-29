@@ -222,6 +222,7 @@ if(location.search.indexOf('debug')!==-1){
 <script src="ui/dm-pw-handoff.js?v=299"></script>   <!-- (v299) the space -> surface hand-off policy: pre-build hidden from PWS_OPEN, show the world + minimap globe at the DMAtmoShell perimeter (Worlds) -->
 <script src="ui/dm-space-handoff.js?v=393"></script>   <!-- (Coral/VU Cosmos) seamless vacuum <-> outer limb <-> inner sky <-> terrain atmosphere handoff -->
 <script src="ui/dm-universe.js?v=398"></script>   <!-- (Cosmos Slice 3) DMUniverse: seeded Visible Universe 5-tier procedural clusters / galaxies / systems / habitable worlds (ids "vu-…", layered beside the canonical catalog) -->
+<script src="ui/dm-travel-reset.js?v=401"></script>   <!-- (Wave 4 Cosmos) DMTravelReset: zero-leak routing boundary reset + Journal marker target resolution (canonical + vu- procedural) -->
 <script>/* (v136) no-op stub so the flight loop can never throw if dm-perf.js failed to load */
 window.DMPerf=window.DMPerf||{on:false,b(){},e(){},mark(){},measure(n,f){return f();},frame(){},stats(){return {fps:0,avgMs:0,p95Ms:0,worstMs:0,minFps:0,cpu:{},gpu:null,sparse:null};},show(){},hide(){}};</script>
 <script>/* (v236) always-on frame-phase clock for the perf log: EMA of the main-thread ms spent in each phase of a frame (logic / world tick / scene render / atmosphere pass / HUD …),
@@ -2784,7 +2785,8 @@ window.quickSave=quickSave;window.resumeJourney=resumeJourney;
    ══════════════════════════════════════════════════════════════ */
 function _jnSysRef(){
   const sys=window._curSystem||null;
-  return {gal:(GALAXY_DB&&GALAXY_DB.current)||'milkyway', sys:sys?{name:sys.name,seed:sys.seed,starType:sys.starType}:null};
+  const gal=(GALAXY_DB&&GALAXY_DB.current)||'milkyway';
+  return {gal, galaxyId:gal, sys:sys?{name:sys.name,seed:sys.seed,starType:sys.starType}:null, systemName:sys?sys.name:'Sol'};
 }
 const _jnLL=(v,p,n)=>Math.abs(v).toFixed(1)+'°'+(v>=0?p:n);
 function _jnSiteText(site){ return site&&typeof site.lat==='number'?_jnLL(site.lat,'N','S')+' '+_jnLL(site.lon,'E','W'):''; }
@@ -2809,8 +2811,13 @@ function _jnHere(){
   }catch(e){ console.warn('[journal] here',e); }
   return null;
 }
+function _jnGalLabel(gk){
+  try{ if(window.DMTravelReset) return DMTravelReset.galaxyLabel(gk,{universe:window.DMUniverse,galName:(k)=>_ttGalName(k)}); }catch(e){}
+  try{ return _ttGalName(gk); }catch(e){}
+  return gk;
+}
 function _jnDescribe(e){
-  const p=e.place||{}, sysName=(p.sys&&p.sys.name)||'Sol', gal=p.gal&&p.gal!=='milkyway'?' · '+p.gal:'';
+  const p=e.place||{}, sysName=p.systemName||(p.sys&&p.sys.name)||'Sol', gk=p.galaxyId||p.gal, gal=gk&&gk!=='milkyway'?' · '+_jnGalLabel(gk):'';
   if(e.kind==='space') return 'SPACE · '+(p.near?'near '+p.near.name+' · ':'')+sysName+gal;
   const where=(p.body||'?')+(p.site?' '+_jnSiteText(p.site):'');
   if(e.kind==='atmo') return 'SKY · '+where+' · '+sysName+gal;
@@ -2830,13 +2837,27 @@ function _jnLeaveScenes(){
   if(STATE.screen!=='flight'||!flightAnimId) launchFlight();
 }
 let _jnTravelGen=0;
+function _jnResolve(entry){
+  const p=(entry&&entry.place)||{};
+  try{
+    if(window.DMTravelReset) return DMTravelReset.resolveMarkerTarget(entry,{
+      universe:window.DMUniverse, galName:_ttGalName,
+      getGalaxySystems:(g,n)=>getGalaxySystems(g,n),
+      milkyWaySystem:(nm)=>{ const ds=(distantSystems||[]).find(x=>x&&x.name===nm); return ds?(ds.systemChart||systemChartFromArmCell(ds)):null; } });
+  }catch(e){ console.warn('[journal] resolve',e); }
+  return {ok:true,gal:p.galaxyId||p.gal||'milkyway',sysName:(p.sys&&p.sys.name)||'Sol',system:undefined};
+}
 function journalTravel(entry){
   if(!entry||!entry.place) return;
   const gen=++_jnTravelGen, p=entry.place;
-  const gal=p.gal||'milkyway', want=(p.sys&&p.sys.name)||'Sol';
+  const T=_jnResolve(entry);
+  if(T&&T.ok===false){ toast('⚠ '+entry.label+' is in a galaxy that is no longer charted','','warn'); return; }
+  const gal=(T&&T.gal)||p.galaxyId||p.gal||'milkyway', want=(T&&T.sysName)||(p.sys&&p.sys.name)||'Sol';
   toast('✦ Journal — travelling to '+entry.label+'…',2200);
   try{ if(window.DMJournal&&window.DMJournal.isOpen()) window.DMJournal.close(); }catch(e){}
+  const wasAboard=!!(typeof SHIP_WALK!=='undefined'&&SHIP_WALK.active);
   _jnLeaveScenes();
+  try{ if(window.DMTravelReset) DMTravelReset.resetAll({reason:'journal',systemChange:((window._curSystem&&window._curSystem.name)||'Sol')!==want||(GALAXY_DB.current||'milkyway')!==gal,templeExited:wasAboard,downAlt:(typeof PWS_DOWN!=='undefined'?PWS_DOWN:undefined)}); }catch(e){ console.warn('[journal] reset',e); }
   let travelled=false; const t0=Date.now();
   (function wait(){
     if(gen!==_jnTravelGen) return;                       // a newer trip replaced this one
@@ -2845,7 +2866,7 @@ function journalTravel(entry){
     if(!ready){ setTimeout(wait,300); return; }
     const cur=(window._curSystem&&window._curSystem.name)||'Sol', curGal=GALAXY_DB.current||'milkyway';
     if(cur!==want||curGal!==gal){
-      if(!travelled){ travelled=true; GALAXY_DB.current=gal; fastTravelToSystem(_systemFromRef(gal,p.sys),gal); }
+      if(!travelled){ travelled=true; GALAXY_DB.current=gal; fastTravelToSystem(T&&T.system!==undefined?T.system:_systemFromRef(gal,p.sys),gal); }
       setTimeout(wait,400); return;
     }
     const sp=STATE.flight;
@@ -2931,7 +2952,7 @@ function _jnBeaconsTick(){
   const list=window.DMJournal.store.entries.filter(e=>{
     if(e.hidden) return false;   // hidden from the Journal's eye toggle
     const p=e.place||{};
-    if(((p.sys&&p.sys.name)||'Sol')!==sysName||(p.gal||'milkyway')!==ref.gal) return false;
+    if((p.systemName||(p.sys&&p.sys.name)||'Sol')!==sysName||(p.galaxyId||p.gal||'milkyway')!==ref.gal) return false;
     if(mode==='space') return e.kind==='space';
     return e.kind!=='space'&&body&&p.body===body.name&&_jnSameSite(p.site,site);
   });
@@ -11093,6 +11114,7 @@ function travelToBirdTemple(){
   if(!sp||!sp.pos||!g||!bt.spawned){ _btQtWaitForTemple(); return; }
   if(typeof SHIP_WALK!=='undefined'&&SHIP_WALK.active){toast('🕊 You are aboard the Bird Temple',1600);return;}
   if(_btQtBusy) return;
+  try{ if(window.DMTravelReset) DMTravelReset.resetAll({reason:'birdTemple',systemChange:false}); }catch(e){}   // (Wave 4) clear stale world / weather / underwater state; same system keeps its stars
   if(surfaceActive||atmoActive){
     _btQtBusy=true; try{ closeTempleHub(); }catch(e){}
     toast('🕊 Leaving this world, then Quick Travel to the Bird Temple…',2600);
@@ -13063,7 +13085,8 @@ function toggleIdle(){
 // HOME button — track Earth as home base. Travels there if far, then settles
 // into a stable trailing position that keeps Earth AND its moon fully in view.
 // HOME → Ariel's mansion deck on Solenne (Lumenreach), from space, the sky or the ground — reuses the Quick Travel jump + atmosphere entry (ui/dm-arielhome.js)
-function goHomeAriel(){ try{ const a=_ah(); if(a) a.homeNow(); else toast('⚠ Home isn\'t loaded yet'); }catch(e){ console.warn('[home]',e); } }
+function goHomeAriel(){ try{ if(typeof SHIP_WALK!=='undefined'&&SHIP_WALK.active){ exitShipWalk(); try{ if(window.DMTravelReset) DMTravelReset.resetAll({reason:'home',templeExited:true}); }catch(_){} } }catch(e){} }   // (Wave 4) leave the temple deck first
+  try{ const a=_ah(); if(a) a.homeNow(); else toast('⚠ Home isn\'t loaded yet'); }catch(e){ console.warn('[home]',e); }
 function returnHome(){
   const earth=celestialBodies.find(b=>b.name==='Earth');
   if(!earth){toast('⚠ Home base not found');return;}
@@ -15625,16 +15648,30 @@ function flyToStar(starPos,sys){
   anim();
 }
 
+let _ftTimer=0;
+// (Wave 4) routing boundary: leave an open world / the Bird Temple deck, then clear transient state.
+function _travelBoundary(reason,systemChange){
+  let aboard=false;
+  try{ aboard=!!(typeof SHIP_WALK!=='undefined'&&SHIP_WALK.active); if(aboard) exitShipWalk(); }catch(e){}
+  try{ if(typeof PW!=='undefined'&&PW&&(PW.active||PW.opening)) _pwCloseToSpace(); }catch(e){ console.warn('[travel] close world',e); }
+  try{ if(window.DMTravelReset) DMTravelReset.resetAll({reason,systemChange:!!systemChange,templeExited:aboard,downAlt:(typeof PWS_DOWN!=='undefined'?PWS_DOWN:undefined)}); }catch(e){ console.warn('[travel] reset',e); }
+}
 function fastTravelToSystem(system,galaxyName){
   try{ window.dmAction&&dmAction('travel',(system?system.name:'Sol')); }catch(e){} 
   closeFastTravel();closeGalaxyMap();
   try{ _clearLandPrompt(); }catch(e){}
+  const _ftChange=((window._curSystem&&window._curSystem.name)||'Sol')!==(system?system.name:'Sol')||(galaxyName||GALAXY_DB.current)!==GALAXY_DB.current||!!(typeof PW!=='undefined'&&PW&&(PW.active||PW.opening));
+  _travelBoundary('fastTravel',_ftChange);
+  const _ftTok=(window.DMTravelReset?DMTravelReset.begin('fastTravel'):0);
+  if(_ftTimer){ clearTimeout(_ftTimer); _ftTimer=0; }
   $('warp-overlay').classList.add('active');
   const label=system?system.name.toUpperCase():'SOL SYSTEM';
   $('warp-status').textContent='DART DRIVE — FAST TRAVELING TO '+label+'…';
   window._ftSystem=system||null;
   window._ftGalaxy=galaxyName||GALAXY_DB.current;
-  setTimeout(()=>{
+  _ftTimer=setTimeout(()=>{
+    _ftTimer=0;
+    if(window.DMTravelReset&&_ftTok&&!DMTravelReset.isCurrent(_ftTok)) return;   // a newer jump replaced this one
     $('warp-overlay').classList.remove('active');
     if(!flightInited){ launchFlight(); }
     else { rebuildFlightForSystem(window._ftSystem); }
