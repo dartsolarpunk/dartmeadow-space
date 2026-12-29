@@ -172,6 +172,15 @@ console.log('== terminology: no user-facing "Pilot" (always "Articren")');
   ok(/ARTICREN &amp; SKYBOARD/.test(html) && /CHOOSE YOUR ARTICREN/.test(html), 'menu + Articren select say ARTICREN');
 }
 
+console.log('== journal beacons: no stale markers after MENU or in a same-named procedural system');
+{
+  const tick = html.slice(html.indexOf('function _jnBeaconsTick()'), html.indexOf('function _jnBeaconsTick()') + 2600);
+  ok(/if\(!scene\)\{[\s\S]{0,400}st\.group\.parent\.remove\(st\.group\)/.test(tick), 'beacons are removed from the live scene when the flight view is left');
+  ok(/String\(p\.sys\.seed\)!==String\(ref\.sys\.seed\)/.test(tick), 'beacons compare system seeds so same-named DMUniverse systems do not share markers');
+  ok(/setInterval\(\(\)=>\{ try\{ _jnBeaconsTick/.test(html), 'beacon upkeep stays on its existing 100 ms timer (no new per-frame work)');
+  ok(/temple-hub-shard-btn/.test(html) && /btn\.textContent=shardOut\?'🕊 RETURN BIRD SHARD':'✨ SUMMON BIRD SHARD'/.test(html), 'Temple hub summon button follows shard state');
+}
+
 console.log('== standing invariants');
 ok(/ATMO_DEFAULT_AGL\s*=\s*46\b/.test(html), 'ATMO_DEFAULT_AGL stays 46');
 ok(/dartmeadow-engine-v\d+/.test(rd('sw.js')), 'sw.js CACHE_NAME present (stamp held for Watcher)');

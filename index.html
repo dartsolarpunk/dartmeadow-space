@@ -2924,7 +2924,12 @@ function _jnBeaconsTick(){
   else if(atmoActive&&atmoScene){ scene=atmoScene; cam=atmoCamera; mode='atmo'; }
   else if(STATE.screen==='flight'&&flightScene&&flightInited){ scene=flightScene; cam=flightCamera; mode='space'; }
   const st=_jnBeaconState;
-  if(!scene){ st.scene=null; st.group=null; return; }
+  if(!scene){
+    // Left the flight view (MENU, Articren, Builder): take the beacons out of the
+    // scene that is still alive, so RESUME never comes back to a second copy.
+    if(st.group&&st.group.parent){ st.group.parent.remove(st.group); try{ disposeObject3D(st.group); }catch(e){} }
+    st.scene=null; st.group=null; st.sig=''; return;
+  }
   const ref=_jnSysRef(), sysName=(ref.sys&&ref.sys.name)||'Sol';
   const body=mode==='surface'?_surfBody:(mode==='atmo'?_atmoBody:null);
   const site=mode==='surface'?_surfSite:(mode==='atmo'?_atmoSite:null);
@@ -2932,6 +2937,8 @@ function _jnBeaconsTick(){
     if(e.hidden) return false;   // hidden from the Journal's eye toggle
     const p=e.place||{};
     if(((p.sys&&p.sys.name)||'Sol')!==sysName||(p.gal||'milkyway')!==ref.gal) return false;
+    // Procedural DMUniverse systems can share a display name; the stored seed tells them apart.
+    if(p.sys&&ref.sys&&p.sys.seed!=null&&ref.sys.seed!=null&&String(p.sys.seed)!==String(ref.sys.seed)) return false;
     if(mode==='space') return e.kind==='space';
     return e.kind!=='space'&&body&&p.body===body.name&&_jnSameSite(p.site,site);
   });
