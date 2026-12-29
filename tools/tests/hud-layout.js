@@ -101,4 +101,81 @@ console.log('== hazard indicator HUD (ui/dm-hazardhud.js)');
   // the hazard module emits it at <= ~4 Hz, on change
   ok(/function emitHud\(force\)/.test(hzSrc) && /now-EX\.emitT<250/.test(hzSrc), 'ui/dm-hazard.js emits dmhazardhud on change, at most every 250 ms'); }
 
+
+console.log('== Coral rebuild: Quick Graphics / Advanced graphics (ui/dm-graphics.js, ui/dm-graphics.css)');
+{ const gjs = rd('ui/dm-graphics.js'), gcss = rd('ui/dm-graphics.css');
+  ok(/ui\/dm-graphics\.js\?v=\d+/.test(html) && /ui\/dm-graphics\.css\?v=\d+/.test(html), 'index.html loads ui/dm-graphics.js and ui/dm-graphics.css');
+  const jv = (html.match(/ui\/dm-graphics\.js\?v=(\d+)/) || [])[1], cv = (html.match(/ui\/dm-graphics\.css\?v=(\d+)/) || [])[1];
+  ok(jv && cv && +jv >= 392 && +cv >= 392, 'new graphics assets carry a ?v= stamp (js ' + jv + ', css ' + cv + ')');
+  ok(/dartsolarpunk\/coral/.test(gjs) && /dartsolarpunk\/coral/.test(gcss), 'source attribution to dartsolarpunk/coral in both new files');
+  ok(/'dmg-quick'/.test(gjs) && /QUICK GRAPHICS/.test(gjs), 'Quick Graphics sheet is built');
+  ok(/mm-mini\[onclick="showGfxScreen\(true\)"\]/.test(gjs) && /DMGraphics\.openQuick\(\)/.test(gjs), 'main-menu GRAPHICS button opens the Quick Graphics sheet');
+  ok(/mm-quick-gfx/.test(gjs) && /menu-btn\.dmg-menu-entry\{display:none;\}/.test(gcss) && /orientation:portrait\)\{#screen-menu \.mm-stack \.menu-btn\.dmg-menu-entry\{display:flex;\}\}/.test(gcss), 'phone layouts (GRAPHICS mini hidden) get a GRAPHICS entry in the left stack');
+  ok(/showGfxScreen\(false\)/.test(html), 'first-launch graphics setup screen is unchanged');
+  for (const k of ['setPreset', 'setResolution', 'setAutoBalance', 'setSharp', 'applyGraphicsLive', 'saveGfxChoice', 'effectivePixelRatio']) ok(gjs.includes(k), 'Quick/Advanced wiring uses existing JOTS hook ' + k);
+  ok(/dm_gfx_v2/.test(gjs) && !/localStorage\.setItem/.test(gjs), 'persistence stays in the existing dm_gfx_v2 record (no new storage key written)');
+  ok(/'dmgraphics'/.test(gjs) && /window\.DMGraphics = \{/.test(gjs), 'window.DMGraphics hook + dmgraphics event exported');
+  ok(!/(requestAnimationFrame|setInterval)\(/.test(gjs.replace(/\/\*[\s\S]*?\*\//g, '')), 'graphics menus: no rAF / setInterval (event-driven only)');
+  ok(/'Picture', \['set-quality'/.test(gjs) && /'Lighting'/.test(gjs) && /'Scene'/.test(gjs) && /'Advanced'/.test(gjs), 'Advanced settings regrouped into Coral sections (Picture / Lighting / Scene / Advanced)');
+  ok(/'set-quality', 'Graphics'/.test(gjs) && /'set-resscale', 'Resolution'/.test(gjs), 'Advanced Graphics + Resolution use Coral segmented controls over the original selects');
+  ok(/aria-pressed/.test(gjs) && /'role', 'switch'/.test(gjs), 'segmented buttons expose aria-pressed; switches expose role=switch');
+  ok(/safe-area-inset/.test(gcss), 'Quick sheet respects safe areas');
+  ok(/\['auto', 'Auto'\], \['low', 'Low'\], \['medium', 'Medium'\], \['high', 'High'\], \['ultra', 'Ultra'\]/.test(gjs), 'Graphics segments: Auto / Low / Medium / High / Ultra (JOTS presets)');
+  const mkEl = () => ({ children: [], style: {}, dataset: {}, attrs: {}, className: '', hidden: false, textContent: '',
+    classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, contains(c) { return this._s.has(c); }, toggle(c, v) { if (v === undefined) v = !this._s.has(c); if (v) this._s.add(c); else this._s.delete(c); } },
+    setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k] === undefined ? null : this.attrs[k]; }, addEventListener() { }, appendChild(c) { this.children.push(c); return c; }, insertBefore(c) { this.children.push(c); return c; },
+    querySelector() { return null; }, querySelectorAll() { return []; }, closest() { return null; } });
+  const saved = []; let liveN = 0;
+  const g = { preset: 'auto', resScale: 1, dynamicRes: true, sharp: true, shadows: true, envReflections: true, caustics: true, fakeGI: true };
+  const w = { GFX: g, applyPreset(n) { if (n !== 'custom') g.resScale = ({ low: 0.7, medium: 0.85, high: 1, ultra: 1 })[n === 'auto' ? 'medium' : n]; }, resolvePreset() { return g.preset === 'auto' ? 'medium' : g.preset; },
+    saveGfxChoice() { saved.push(g.preset + '@' + g.resScale); }, applyGraphicsLive() { liveN++; }, effectivePixelRatio() { return 1; }, addEventListener() { }, dispatchEvent() { return true; },
+    document: { readyState: 'complete', body: mkEl(), head: mkEl(), getElementById() { return null; }, querySelector() { return null; }, createElement: mkEl, addEventListener() { } },
+    CustomEvent: function (t, o) { this.type = t; this.detail = o && o.detail; } };
+  w.window = w; vm.createContext(w); vm.runInContext(gjs, w);
+  const D = w.DMGraphics;
+  ok(D && typeof D.setPreset === 'function' && typeof D.get === 'function', 'window.DMGraphics API present');
+  if (D) {
+    D.setPreset('high'); ok(g.preset === 'high' && saved.includes('high@1') && liveN > 0, 'setPreset(high): applies, saves dm_gfx_v2, live-applies');
+    D.setResolution(0.65); ok(g.resScale === 0.65 && saved[saved.length - 1] === 'high@0.65', 'setResolution(0.65): applies + saves');
+    D.setResolution(9); ok(g.resScale === 0.65, 'setResolution rejects out-of-range values');
+    D.setPreset('bogus'); ok(g.preset === 'high', 'setPreset rejects unknown presets');
+    D.setAutoBalance(false); ok(g.dynamicRes === false && D.get().autoBalance === false, 'setAutoBalance(false) on a fixed preset');
+    D.setPreset('auto'); D.setAutoBalance(false); ok(D.get().autoBalance === true, 'Auto balance stays on in Auto (as in Settings)');
+  }
+}
+
+console.log('== Coral rebuild: splash -> first-launch graphics -> menu reveal');
+ok(/classList\.contains\('ms-pre'\) && !\(typeof STATE!=='undefined' && STATE && \/\^\(flight\|surface\|atmo\)\$\/\.test\(STATE\.screen\|\|''\)\)\)\)\{ _revealMenuAfterGfx\(\); \}/.test(html), 'APPLY & CONTINUE reveals the menu while it is still .ms-pre (STATE.screen is "loading" on first launch)');
+
+console.log('== Wave 3 / global sweep: no stale map-level, temple, journal overlays outside flight');
+{ const gcss = rd('ui/dm-graphics.css'), gjs = rd('ui/dm-graphics.js');
+  for (const id of ['#surface-overlay', '#atmo-overlay', '#temple-hub-modal.open', '#altar-game-modal.open', '#dm-journal.open'])
+    ok(gcss.split('\n').some(l => l.startsWith('body[data-dm-screen]:not([data-dm-screen="flight"]) ' + id) && /[,{]/.test(l)), id + ' hidden whenever the stamped screen is not flight');
+  ok(/document\.body\.setAttribute\('data-dm-screen',name\)/.test(html), 'goScreen stamps body[data-dm-screen]');
+  const sf = html.indexOf('<div id="screen-flight"'), so = html.indexOf('<div id="surface-overlay"'), ao = html.indexOf('<div id="atmo-overlay"');
+  ok(sf > 0 && so > sf && ao > so, 'terrain / atmosphere overlays sit after #screen-flight at body level');
+  ok(/attributeFilter: \['data-dm-screen'\]/.test(gjs) && /closeTempleHub\(\)/.test(gjs) && /closeAltarGame\(\)/.test(gjs) && /DMJournal\.close\(\)/.test(gjs), 'leaving flight closes Temple hub (stops its 300 ms map timer), altar game and Journal');
+  ok(/function closeTempleHub\(\)\{[^}]*clearInterval\(_templeHubMapTimer\)/.test(html), 'closeTempleHub clears the hub map interval');
+  ok(/body\[data-dm-screen\]:not\(\[data-dm-screen="flight"\]\) #dm-flash/.test(html), 'existing bugfix-1119 gate for flashlight / hazard / globe still present');
+}
+
+console.log('== terminology: no user-facing "Pilot" (always "Articren")');
+{ const files = ['index.html', 'ui/dm-graphics.js', 'ui/dm-graphics.css', 'ui/dm-journal.js', 'ui/dm-charselect.js', 'ui/dm-menu.css', 'ui/dm-hud.css', 'ui/dm-globe.js'];
+  const bad = [];
+  for (const f of files) rd(f).split('\n').forEach((ln, i) => {
+    if (!/\bpilots?\b/i.test(ln) || /autopilot/i.test(ln)) return;
+    const visible = />[^<]*\bpilots?\b[^<]*</i.test(ln) || /(aria-label|title|placeholder|alt)="[^"]*\bpilots?\b/i.test(ln);
+    const capComment = /^\s*(\/\*|\/\/|\*)/.test(ln) || /\/\*/.test(ln);
+    if (visible || (/\bPilots?\b/.test(ln) && !capComment)) bad.push(f + ':' + (i + 1));
+  });
+  ok(bad.length === 0, 'no user-facing "Pilot" in HUD / Articren / Builder / Journal files' + (bad.length ? ' -> ' + bad.join(', ') : ''));
+  ok(/ARTICREN &amp; SKYBOARD/.test(html) && /CHOOSE YOUR ARTICREN/.test(html), 'menu + Articren select say ARTICREN');
+}
+
+console.log('== standing invariants');
+ok(/ATMO_DEFAULT_AGL\s*=\s*46\b/.test(html), 'ATMO_DEFAULT_AGL stays 46');
+ok(/dartmeadow-engine-v\d+/.test(rd('sw.js')), 'sw.js CACHE_NAME present (stamp held for Watcher)');
+{ const g = rd('ui/dm-graphics.js') + rd('ui/dm-graphics.css'); ok(!/Math\.PI|\bTAU\b|\btau\b/.test(g), 'no pi / tau in the new graphics files'); }
+ok(!/Bird(%20| )Temple[^/]*\.glb/.test(require('child_process').execSync('git status --porcelain', { cwd: root }).toString()), 'Bird Temple GLBs untouched');
+
 console.log(fails ? 'hud-layout: FAILED ' + fails + '/' + n : 'hud-layout: all ' + n + ' checks passed'); process.exit(fails ? 1 : 0);

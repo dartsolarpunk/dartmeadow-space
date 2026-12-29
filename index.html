@@ -5476,8 +5476,10 @@ function applyGfxScreen(){
   else { GFX.preset=_gfxScreenPick; applyPreset(_gfxScreenPick); }
   saveGfxChoice();
   $('gfx-screen').style.display='none';
-  // First-launch path: menu hasn't been revealed yet
-  if(!$('app').classList.contains('vis')){ _revealMenuAfterGfx(); }
+  // First-launch path: menu hasn't been revealed yet.
+  // (JOTS HUD, Coral rebuild) #app is already .vis while the splash is up (the live menu scene renders behind the loader), so the .vis test
+  // never held and APPLY & CONTINUE left the menu panels hidden (.ms-pre). Also reveal when the menu is still in its pre-reveal state.
+  if(!$('app').classList.contains('vis') || ($('screen-menu') && $('screen-menu').classList.contains('ms-pre') && !(typeof STATE!=='undefined' && STATE && /^(flight|surface|atmo)$/.test(STATE.screen||'')))){ _revealMenuAfterGfx(); }
   // If flight already running, a rebuild is needed for shadow/quality changes
   try{ applyGraphicsLive(); }catch(e){}
   toast('✅ Graphics: '+(GFX.preset==='auto'?'AUTO ('+resolvePreset().toUpperCase()+')':String(GFX.preset).toUpperCase())+' — applied');
@@ -29819,5 +29821,8 @@ toast('🚀 DART Meadow v3 — Click LAUNCH SEQUENCE',4000);
 <link rel="stylesheet" href="ui/dm-type.css?v=89">
 <link rel="stylesheet" href="ui/dm-compact.css?v=160">
 <link rel="stylesheet" href="ui/dm-webkit.css?v=210">
+<!-- JOTS HUD (Coral rebuild): Coral-adapted Quick Graphics / Resolution sheet + Advanced graphics sections. Layout adapted from dartsolarpunk/coral src/game/hud.css.js -->
+<link rel="stylesheet" href="ui/dm-graphics.css?v=401">
+<script src="ui/dm-graphics.js?v=401"></script>
 </body>
 </html>
