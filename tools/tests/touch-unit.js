@@ -138,7 +138,7 @@ function makeCurvedOctaDome(radius) {
     count: 2,
     matrixWorld: { elements: makeIdentityMat() },
     geometry: base.geometry,
-    getMatrixAt(i, out) { for (let k = 0; k < 16; k++) out.elements[k] = mats[i][k]; }
+    getMatrixAt(i, out) { out.fromArray(mats[i], 0); }
   };
   T.addInstanced(im, 2, 'debris', 'belt');
   const near0 = { x: 10, y: 2.3, z: 0 };
@@ -146,6 +146,31 @@ function makeCurvedOctaDome(radius) {
   ok(T.stats.live === 1, 'InstancedMesh culls far instance and keeps near instance live');
   const pushed = T.pushOut(near0, 0.5, 'debris');
   ok(Math.abs(pushed - 0.2) < 1e-4 && Math.abs(near0.y - 2.5) < 1e-4, 'InstancedMesh pushOut resolves debris contact');
+}
+
+
+// ── 3b. BatchedMesh r185 contract (.fromArray, .copy, and me.matrixWorld) ─────────────────────────
+{
+  const T = DMTouch.create();
+  const base = makeFlatQuadMesh(0.0, 0, 0);
+  const instMat = makeTranslationMat(3, 1, 0);
+  const batchWorld = makeTranslationMat(20, 4, 0); // combined world position = (23, 5, 0)
+  const sp = { center: { x: 0, y: 0, z: 0 }, radius: 3.0 };
+  const batch = {
+    visible: true,
+    matrixWorld: { elements: batchWorld },
+    geometry: base.geometry,
+    getGeometryIdAt() { return 0; },
+    getGeometryRangeAt() { return { indexStart: 0, indexCount: 6 }; },
+    getBoundingSphereAt(id, target) { target.copy(sp); return target; },
+    getMatrixAt(i, out) { out.fromArray(instMat, 0); return out; }
+  };
+  T.addBatch(batch, 1, null, 'tree', 'forest');
+  const near = { x: 23, y: 5.3, z: 0 };
+  for (let i = 0; i < 10; i++) T.update(near, 2.0);
+  ok(T.stats.live === 1 && T.covers('tree'), 'BatchedMesh applies matrixWorld and passes r185 fromArray/copy');
+  const pushed = T.pushOut(near, 0.5, 'tree');
+  ok(Math.abs(pushed - 0.2) < 1e-4 && Math.abs(near.y - 5.5) < 1e-4, 'BatchedMesh pushOut resolves in world space (y=5.5, got ' + near.y.toFixed(3) + ')');
 }
 
 // ── 4. Coral SDF field rock/sea-stack collider ────────────────────────────────────────────────────

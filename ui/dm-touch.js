@@ -493,7 +493,9 @@
             _S0.center.x = _S0_THREE.center.x; _S0.center.y = _S0_THREE.center.y; _S0.center.z = _S0_THREE.center.z;
             _S0.radius = _S0_THREE.radius;
             me.getMatrixAt(it.i, _M0_WRAP);
-            it.r = transformSphere(_S0, _M0_WRAP.elements, it.c);
+            matCopy(_M1, me.matrixWorld);
+            matMul(_M0, _M1, _M0_WRAP.elements);
+            it.r = transformSphere(_S0, _M0, it.c);
           }
           it.ix = null;
           it.fixed = null;
@@ -545,7 +547,8 @@
 
     _frameBatch(it, c) {
       it.mesh.getMatrixAt(it.i, _M0_WRAP);
-      matCopy(it.m, _M0_WRAP.elements);
+      matCopy(_M1, it.mesh.matrixWorld);
+      matMul(it.m, _M1, _M0_WRAP.elements);
       if (it.bend) {
         _a.x = c.x; _a.y = c.y; _a.z = c.z;
         for (let k = 0; k < 4; k++) {
@@ -882,8 +885,32 @@
   }
 
   // Wrapper objects for THREE.InstancedMesh / THREE.BatchedMesh getMatrixAt / getBoundingSphereAt
-  const _M0_WRAP = { elements: _M0 };
-  const _S0_THREE = { center: { x: 0, y: 0, z: 0 }, radius: 0 };
+  const _M0_WRAP = {
+    elements: _M0,
+    fromArray(arr, offset) {
+      const o = offset || 0;
+      for (let i = 0; i < 16; i++) _M0[i] = arr[o + i];
+      return this;
+    },
+    copy(m) {
+      const e = m.elements || m;
+      for (let i = 0; i < 16; i++) _M0[i] = e[i];
+      return this;
+    }
+  };
+  const _S0_THREE = {
+    center: {
+      x: 0, y: 0, z: 0,
+      copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; },
+      set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+    },
+    radius: 0,
+    copy(s) {
+      this.center.copy(s.center);
+      this.radius = s.radius;
+      return this;
+    }
+  };
 
   const defaultInstance = new TouchEngine();
   const api = {
