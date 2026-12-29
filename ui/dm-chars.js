@@ -18,6 +18,8 @@
   /* ───────── the registry ─────────
      id / name / tag         card text
      ready                   false = listed but not selectable for the game: resolveForGame() falls back to Ariel (the UI shows a toast)
+     playable                false = archived Articren (t2006u: Emma, Anya): kept in the registry (definitions, looks, files on disk for the Tessera Rig Viewer) but never listed by list(),
+                             never selectable, and a saved pick of her migrates to Ariel.  Flip to true (or delete the flag) to bring her back as a playable Articren.
      mesh / anims            GLB paths (the game and the studio load exactly these)
      clipMap                 game state -> clip name inside `anims` (the same keys as CHAR_CLIP_NAMES in index.html)
      studio                  idle clip + the occasional extra clips (wave / expression) the studio plays
@@ -65,7 +67,7 @@
       materialFix: 'meshy',   // her Meshy export needs the metalness / skin-floor fixes loadCharacterAssets applies (a pilot with proper PBR materials leaves this out)
     },
     {
-      id: 'emma', name: 'Emma', tag: 'ENGINEER', decalFlip: true,   // her animations face her 180 deg from the rest pose: logos are projected in the DISPLAYED orientation
+      id: 'emma', name: 'Emma', playable: false, tag: 'ENGINEER', decalFlip: true,   // her animations face her 180 deg from the rest pose: logos are projected in the DISPLAYED orientation
       ready: true,
       mesh: 'characterassests/emma/Emma_Character.glb',
       anims: 'characterassests/emma/Emma_Merged_Animations.glb',
@@ -97,7 +99,7 @@
       defaultHands: {"LeftHand":[-0.04134,0.72955,0.02795,0.6821],"LeftHandIndex1":[0.19106,0.02418,0.07311,0.97855],"LeftHandIndex2":[0.19686,0.02076,0.05057,0.97891],"LeftHandIndex3":[0.08576,-0.00973,-0.04136,0.99541],"LeftHandIndex4":[0.0,0.0,0.0,1.0],"LeftHandMiddle1":[0.26574,0.03079,0.07485,0.96064],"LeftHandMiddle2":[0.2639,0.0006,0.00268,0.96455],"LeftHandMiddle3":[0.08589,-0.0025,-0.01145,0.99624],"LeftHandMiddle4":[0.0,-0.0,-0.0,1.0],"LeftHandPinky1":[0.30901,-0.01524,-0.02899,0.9505],"LeftHandPinky2":[0.46174,-0.00237,-0.00082,0.88701],"LeftHandPinky3":[0.10713,-0.01511,-0.05037,0.99285],"LeftHandPinky4":[-0.0,0.0,-0.0,1.0],"LeftHandRing1":[0.30456,0.03123,0.06887,0.94949],"LeftHandRing2":[0.33292,-0.03081,-0.0506,0.94109],"LeftHandRing3":[0.11822,-0.00331,-0.01285,0.9929],"LeftHandRing4":[-0.0,-0.0,-0.0,1.0],"LeftHandThumb1":[0.18794,0.0433,0.13411,0.97202],"LeftHandThumb2":[0.15988,0.02505,0.04309,0.98588],"LeftHandThumb3":[0.08079,-0.01228,-0.02083,0.99644],"LeftHandThumb4":[0.0,0.0,0.0,1.0],"RightHand":[0.04134,0.72955,0.02795,-0.6821],"RightHandIndex1":[0.19106,-0.02418,-0.07311,0.97855],"RightHandIndex2":[0.19686,-0.02076,-0.05057,0.97891],"RightHandIndex3":[0.08576,0.00973,0.04136,0.99541],"RightHandIndex4":[0.0,-0.0,-0.0,1.0],"RightHandMiddle1":[0.26574,-0.03079,-0.07485,0.96064],"RightHandMiddle2":[0.2639,-0.0006,-0.00268,0.96455],"RightHandMiddle3":[0.08589,0.0025,0.01145,0.99624],"RightHandMiddle4":[0.0,0.0,0.0,1.0],"RightHandPinky1":[0.30901,0.01524,0.02899,0.9505],"RightHandPinky2":[0.46174,0.00237,0.00082,0.88701],"RightHandPinky3":[0.10713,0.01511,0.05037,0.99285],"RightHandPinky4":[-0.0,-0.0,0.0,1.0],"RightHandRing1":[0.30456,-0.03123,-0.06887,0.94949],"RightHandRing2":[0.33292,0.03081,0.0506,0.94109],"RightHandRing3":[0.11822,0.00331,0.01285,0.9929],"RightHandRing4":[-0.0,0.0,0.0,1.0],"RightHandThumb1":[0.18794,-0.0433,-0.13411,0.97202],"RightHandThumb2":[0.15988,-0.02505,-0.04309,0.98588],"RightHandThumb3":[0.08079,0.01228,0.02083,0.99644],"RightHandThumb4":[0.0,-0.0,-0.0,1.0]},
     },
     {
-      id: 'anya', name: 'Anya', tag: 'ARTICREN', decalFlip: true,   // her animations face her 180 deg from the rest pose: logos are projected in the DISPLAYED orientation
+      id: 'anya', name: 'Anya', playable: false, tag: 'ARTICREN', decalFlip: true,   // her animations face her 180 deg from the rest pose: logos are projected in the DISPLAYED orientation
       ready: true,
       mesh: 'characterassests/anya/Anya_Character.glb',
       anims: 'characterassests/emma/Emma_Merged_Animations.glb',
@@ -162,9 +164,14 @@
   }
   function unregister(id) { const i = REGISTRY.findIndex((r) => r.id === id); if (i >= 0 && id !== FALLBACK) { REGISTRY.splice(i, 1); byId.delete(id); return true; } return false; }
   REGISTRY.forEach((d) => byId.set(d.id, d));
-  const list = () => REGISTRY.slice();
+  // (t2006u) Ariel-only playable set: list() = the playable Articrens (the character select / builder cards); listAll() = every registered definition, archived ones included
+  const isPlayable = (d) => !!d && d.playable !== false;
+  const list = () => REGISTRY.filter(isPlayable);
+  const listAll = () => REGISTRY.slice();
   const get = (id) => byId.get(id) || null;
-  const readyIds = () => REGISTRY.filter((d) => d.ready).map((d) => d.id);
+  const readyIds = () => REGISTRY.filter((d) => d.ready && isPlayable(d)).map((d) => d.id);
+  // a saved / requested id -> the playable Articren it resolves to (archived, unknown or missing -> Ariel)
+  const playableId = (id) => { const d = typeof id === 'string' ? byId.get(id) : null; return d && isPlayable(d) ? d.id : FALLBACK; };
 
   /* ───────── profile: normalise / migrate ───────── */
   const isHex = (s) => typeof s === 'string' && /^#[0-9a-fA-F]{6}$/.test(s);
@@ -174,7 +181,7 @@
   function normalize(raw) {
     const P = defaultProfile();
     if (!raw || typeof raw !== 'object') return P;
-    if (typeof raw.id === 'string' && byId.has(raw.id)) P.id = raw.id;
+    if (typeof raw.id === 'string' && byId.has(raw.id)) P.id = playableId(raw.id);   // (t2006u) a saved Emma / Anya pick migrates to Ariel; her stored looks stay in `looks` untouched
     if (typeof raw.updated === 'number' && isFinite(raw.updated) && raw.updated > 0) P.updated = Math.floor(raw.updated);
     const L = raw.looks && typeof raw.looks === 'object' ? raw.looks : {};
     for (const id of Object.keys(L)) { if (byId.has(id)) P.looks[id] = normalizeLook(byId.get(id), L[id]); }
@@ -258,14 +265,19 @@
   function load() {
     if (PROFILE) return PROFILE;
     let raw = null; try { const s = storage(); if (s) raw = JSON.parse(s.getItem(KEY) || 'null'); } catch (e) { raw = null; }
-    PROFILE = normalize(raw); return PROFILE;
+    PROFILE = normalize(raw);
+    // (t2006u) persist the migration once: a stored Emma / Anya (or otherwise non-playable) pick is rewritten to Ariel, colours / logos of every Articren kept as they were
+    try { if (raw && typeof raw === 'object' && typeof raw.id === 'string' && raw.id !== PROFILE.id) persist(); } catch (e) { }
+    return PROFILE;
   }
   function persist() { try { const s = storage(); if (s) s.setItem(KEY, JSON.stringify(PROFILE)); } catch (e) { /* private mode / quota: the pick still holds for this session and rides in the next save */ } }
   function touch(emit) { PROFILE.updated = Date.now(); persist(); if (emit !== false) listeners.forEach((f) => { try { f(PROFILE); } catch (e) { } }); }
   const profile = () => load();
-  const selectedId = () => load().id;
+  const selectedId = () => playableId(load().id);
+  const selected = () => byId.get(selectedId()) || byId.get(FALLBACK) || null;   // (t2006u) the selected playable Articren's definition
   function setSelected(id) {
-    if (!byId.has(id)) return false; load(); if (PROFILE.id === id) return true; PROFILE.id = id; touch(); return true;
+    if (!byId.has(id) || !isPlayable(byId.get(id))) return false;   // (t2006u) archived Articrens (Emma, Anya) cannot be picked
+    load(); if (PROFILE.id === id) return true; PROFILE.id = id; touch(); return true;
   }
   const look = (id) => lookOf(load(), id || load().id);
   function ensureLook(id) { load(); if (!PROFILE.looks[id]) PROFILE.looks[id] = emptyLook(); return PROFILE.looks[id]; }
@@ -301,7 +313,7 @@
   function resolveForGame() {
     const P = load(); let id = P.id, fellBack = false;
     const d = byId.get(id);
-    if (!d || !d.ready) { id = FALLBACK; fellBack = true; }
+    if (!d || !d.ready || !isPlayable(d)) { id = FALLBACK; fellBack = true; }
     return { id, def: byId.get(id), look: lookOf(P, id), fellBack, wanted: P.id };
   }
 
@@ -316,9 +328,9 @@
   }
   const onChange = (f) => { listeners.add(f); return () => listeners.delete(f); };
 
-  const DM = { KEY, VERSION, FALLBACK, REGISTRY, register, unregister, problems, list, get, readyIds, isHex, emptyLook, defaultProfile, normalize, normalizeLook,
+  const DM = { KEY, VERSION, FALLBACK, REGISTRY, register, unregister, problems, list, listAll, isPlayable, playableId, get, readyIds, isHex, emptyLook, defaultProfile, normalize, normalizeLook,
     regions, regionIds, LOGOS, MAX_DECALS, SCALE_MIN, SCALE_MAX, SPOT_AXES, SNAP_R, logoById, normalizeDecal, snapPoint, decalCount, addDecal, updateDecal, removeDecal, clearDecals, cleanText, setColor, resetLook, isDefaultLook, lookSig, PALETTE_CLOTH, PALETTE_HAIR,
-    profile, selectedId, setSelected, look, resolveForGame, exportForSave, importFromSave, onChange, load, persist, touch,
+    profile, selectedId, selected, setSelected, look, resolveForGame, exportForSave, importFromSave, onChange, load, persist, touch,
     _reset(storageObj) { _store = storageObj || null; PROFILE = null; listeners.clear(); },
     _lookOf: lookOf, _setProfile(P) { PROFILE = P; } };
   return DM;

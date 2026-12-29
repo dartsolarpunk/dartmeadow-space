@@ -8,6 +8,8 @@ const fs = require('fs'), vm = require('vm'), path = require('path');
 const root = path.join(__dirname, '..', '..');
 const src = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const DMChars = require(path.join(root, 'ui', 'dm-chars.js'));
+// (t2006u) Emma is archived (playable: false); the swap machinery is exercised with a registered playable copy of her definition ('zedp').
+DMChars.register(Object.assign({}, DMChars.get('emma'), { id: 'zedp', name: 'Zedp', playable: true }));
 let fails = 0, n = 0; const ok = (c, m) => { n++; if (!c) { fails++; console.log('  FAIL ' + m); } else if (process.env.VERBOSE) console.log('  ok   ' + m); };
 function fn(name) { const i = src.indexOf('function ' + name + '('); if (i < 0) throw new Error(name); let d = 0, j = src.indexOf('{', i); for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}') { d--; if (!d) return src.slice(i, k + 1); } } throw new Error('unbalanced ' + name); }
 const a = src.indexOf('let _charGen=0;'), b = src.indexOf('window._charReconcile=_charReconcile;');
@@ -64,7 +66,7 @@ async function scenario(label, setup) {
   {
     const S = await scenario('swap'); const { ctx, CHAR, calls } = S;
     ok(!ctx.api._charStale(), 'same pilot (Ariel chosen, Ariel loaded) is not stale');
-    DMChars.setSelected('emma');
+    DMChars.setSelected('zedp');
     ok(ctx.api._charStale() === true, 'Emma chosen after an Ariel preload -> stale');
     const g0 = ctx.api.gen(); const r = await ctx.api._charReconcile();
     ok(r === true && ctx.api.gen() === g0 + 1, 'reconcile drops the preloaded pilot (generation bumped)');
@@ -75,7 +77,7 @@ async function scenario(label, setup) {
     ok(calls.geo === 1 && calls.mat === 1 && calls.tex === 1, 'geometry, material and textures of the old pilot disposed');
     ok(S.rootNode.parent === null && S.scene.kids.length === 0, 'the old root left the scene');
     ok(ctx.DART_HAIR === null, 'window.DART_HAIR no longer points at the dropped hair');
-    const rr = ctx.api._charResolve(); ok(rr && rr.id === 'emma' && !rr.fellBack, 'the next load resolves to Emma (no fall-back)');
+    const rr = ctx.api._charResolve(); ok(rr && rr.id === 'zedp' && !rr.fellBack, 'the next load resolves to Emma (no fall-back)');
     ok(rr.def.mesh === 'characterassests/emma/Emma_Character.glb' && rr.def.anims === 'characterassests/emma/Emma_Merged_Animations.glb', 'with her registry paths (configurable from ui/dm-chars.js)');
     ok(rr.def.accessories.necklace === false && rr.def.accessories.glassesLed === true && rr.def.accessories.cloth === false, 'and her accessories flags (glasses flashlight on; Ariel-only necklace / cloth skipped)');
     ok(await ctx.api._charReconcile() === false, 'a second reconcile is a no-op');
@@ -89,14 +91,14 @@ async function scenario(label, setup) {
   {
     let release; const pending = new Promise((res) => { release = res; });
     const S = await scenario('inflight', (CHAR) => { CHAR.loaded = false; CHAR.loading = true; CHAR._loadPromise = pending; });
-    DMChars.setSelected('emma');
+    DMChars.setSelected('zedp');
     let done = false; const p = S.ctx.api._charReconcile().then((v) => { done = true; return v; });
     await new Promise((r) => setTimeout(r, 10)); ok(!done && S.CHAR.root === S.rootNode, 'an in-flight load is not cut off; reconcile waits');
     release(); ok(await p === true && S.CHAR.root === null, 'once it landed it is dropped and CHAR is clean');
   }
   // 4. two callers at once (menu prep + launch): one unload
   {
-    const S = await scenario('concurrent'); DMChars.setSelected('emma');
+    const S = await scenario('concurrent'); DMChars.setSelected('zedp');
     const [x, y] = await Promise.all([S.ctx.api._charReconcile(), S.ctx.api._charReconcile()]);
     ok(S.calls.hair === 1 && S.calls.geo === 1 && (x !== y), 'concurrent reconciles unload exactly once');
   }
@@ -109,7 +111,7 @@ async function scenario(label, setup) {
   }
   // 6. Emma preloaded, Ariel chosen later: the swap works both ways
   {
-    const S = await scenario('back', (CHAR) => { CHAR.charId = 'emma'; });
+    const S = await scenario('back', (CHAR) => { CHAR.charId = 'zedp'; });
     DMChars.setSelected('ariel'); ok(S.ctx.api._charStale() === true && await S.ctx.api._charReconcile() === true, 'Emma -> Ariel is dropped too');
   }
   console.log(fails ? 'char-swap: ' + fails + ' FAILED of ' + n : 'char-swap: all ' + n + ' passed'); process.exit(fails ? 1 : 0);

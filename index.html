@@ -3321,6 +3321,7 @@ function _introPilotBoards(){ try{ const o=JSON.parse(localStorage.getItem(_PILO
 function _introRememberBoard(){ try{ const id=(CHAR&&CHAR.charId)||'ariel', o=_introPilotBoards(); o[id]=JSON.parse(JSON.stringify(STATE.boardConfig)); localStorage.setItem(_PILOT_BOARDS_KEY,JSON.stringify(o)); }catch(e){} }
 function _introCompanionBoard(){
   if(/[?&](intro=solo|menuduo=0)/.test(location.search||'')) return null;
+  if(!(window.DMChars&&DMChars.list&&DMChars.list().length>1)) return null;   // (t2006u) solo Ariel: no companion board is built
   const me=(CHAR&&CHAR.charId)||'ariel', other=me==='emma'?'ariel':'emma', cfg=_introPilotBoards()[other]||_BOARD_FACTORY;
   if(!cfg) return null;
   const keep=STATE.boardConfig; let mesh=null;

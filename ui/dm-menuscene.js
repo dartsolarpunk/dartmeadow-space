@@ -343,7 +343,10 @@
       const q = location.search || ''; const qs = (k, d) => { const m = q.match(new RegExp('[?&]' + k + '=([^&]*)')); return m ? decodeURIComponent(m[1]) : d; };
       if (qs('msq', '')) sc.pr = Math.min(sc.pr, parseFloat(qs('msq', '1')) || 1);
       // (t1644u) DUO: Ariel AND Emma sit on the rock together and both fly out on the launch (?intro=solo or ?menuduo=0 = the single-pilot scene / intro)
-      const DUO_WANT = qs('intro', '') !== 'solo' && qs('menuduo', '1') !== '0' && !!(window.DMChars && DMChars.get && DMChars.get('emma') && DMChars.get('emma').ready);
+      // (t2006u) Ariel is the only playable Articren: Emma and Anya are never loaded or seated on the rock (their files stay on disk for the Tessera Rig Viewer).
+      // The duo / trio launch choreography below stays in the code for a future playable Articren; COMPANIONS gates every companion fetch.
+      const COMPANIONS = false;
+      const DUO_WANT = COMPANIONS && qs('intro', '') !== 'solo' && qs('menuduo', '1') !== '0' && !!(window.DMChars && DMChars.get && DMChars.get('emma') && DMChars.get('emma').ready);
       let B = null;   // the second pilot (built below when she loaded)
       let C3 = null;   // (v390) the third Articren, Anya (built below when she loaded)
       let duoWide = DUO_WANT;   // frame the rock for two from the first frame (Emma mounts when her GLB lands); false again if she never does
@@ -756,6 +759,8 @@
       };
       // (v391) seat Emma, then Anya, sequentially. No short companion timeout, and Anya is not skipped just because Emma failed or was slow.
       const pCdef = DUO_WANT && window.DMChars && DMChars.get ? DMChars.get('anya') : null;
+      // (t2006u) solo Ariel still flies the launch choreography into the cargo bay: her own walk / Mount_Step clips load in idle time (same URL the game loads)
+      if (!DUO_WANT) setTimeout(() => { if (!MS.disposed) loadClips(A); }, 1500);
       const waitUnpaused = async () => { while (MS.paused && !MS.disposed && !IN.on && !window.__JOTS_INTRO) await sleep(250); };
       const mountCompanions = async () => {
         await waitUnpaused(); if (MS.disposed || IN.on || window.__JOTS_INTRO) return;
@@ -813,7 +818,7 @@
       const IN = { on: false, t: 0, board: null };
       const introStart = (o) => {
         if (IN.on || !o || !o.board) return false;
-        if (DUO_WANT && !o.solo && DUO_READY()) { try { return duoStart(o); } catch (e) { info('duo launch failed, single-pilot intro:', e && e.message); try { duoReset(); } catch (_) {} } }
+        if (!o.solo && DUO_READY()) { try { return duoStart(o); } catch (e) { info('launch choreography failed, single-pilot intro:', e && e.message); try { duoReset(); } catch (_) {} } }
         if (o.board2 && o.board2 !== o.board) { const b2 = o.board2; o.board2 = null; try { b2.traverse(m => { try { m.geometry && m.geometry.dispose(); } catch (e) {} (Array.isArray(m.material) ? m.material : [m.material]).forEach(mt => { if (!mt) return; if (!o.sharedTex2) for (const k in mt) { const v = mt[k]; if (v && v.isTexture) try { v.dispose(); } catch (e) {} } try { mt.dispose(); } catch (e) {} }); }); } catch (e) {} }   // the single-pilot intro: the companion's board is not used
         const b = o.board; const warm = (b === IN.parked && IN.warmed === b); if (b === IN.parked) IN.parked = null; b.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(b), sz = bb.getSize(new THREE.Vector3());
         // gameplay proportion: in flight she wears CHAR.scaleForBoard inside the board's frame, so board = her ÷ scaleForBoard (o.scale)
@@ -906,7 +911,8 @@
       const BS_FWD = [0, 0, 1];
       let DU = null;
       const _dq = { q: new THREE.Quaternion(), q2: new THREE.Quaternion(), q3: new THREE.Quaternion(), v: new THREE.Vector3(), v2: new THREE.Vector3(), v3: new THREE.Vector3(), d1: new THREE.Vector3(), d2: new THREE.Vector3(), d3: new THREE.Vector3(), t: new THREE.Vector3(), Y: new THREE.Vector3(0, 1, 0), Z: new THREE.Vector3(0, 0, 1), m: new THREE.Matrix4(), s: new THREE.Vector3() };
-      const DUO_READY = () => !!(B && A.clips && B.clips && A.clips.walk && B.clips.walk && A.clips.step && B.clips.step && qs('intro', '') !== 'solo');
+      // (t2006u) ready = Ariel has her walk + Mount_Step clips (companions only count while COMPANIONS is on)
+      const DUO_READY = () => !!(A.clips && A.clips.walk && A.clips.step && (!DUO_WANT || (B && B.clips && B.clips.walk && B.clips.step)) && qs('intro', '') !== 'solo');
       // clip sampler: evaluates a clip's tracks at a time and writes them over the current pose with weight w (no AnimationMixer: three's PropertyMixer skips
       // a track whose mixed value did not change, which would leave the seated pose under Emma's constant hand tracks)
       function mkSampler(clip, bones) {
@@ -1065,8 +1071,9 @@
         const bA = pilot === 'ariel' ? o.board : (o.board2 || null), bB = pilot === 'emma' ? o.board : (o.board2 || null);
         const shareA = pilot === 'ariel' ? !!o.sharedTex : !!o.sharedTex2, shareB = pilot === 'emma' ? !!o.sharedTex : !!o.sharedTex2;
         const clone = (b) => { const c = b.clone(true); c.userData = Object.assign({}, b.userData, { duoClone: true }); return c; };   // no companion board handed in: a clone of hers (shares geometry / materials; never disposed)
-        const trio = !!(C3 && C3.clips && C3.clips.walk && C3.clips.step);   // (v390) three Articren fly off together when Anya and her clips are in
-        const boards = [bA || clone(bB || o.board), bB || clone(bA || o.board)];
+        const trio = !!(B && C3 && C3.clips && C3.clips.walk && C3.clips.step);   // (v390) three Articren fly off together when Anya and her clips are in
+        const soloLaunch = !B;   // (t2006u) solo Ariel: the same choreography + cargo-bay arrival with one rider
+        const boards = soloLaunch ? [bA || o.board] : [bA || clone(bB || o.board), bB || clone(bA || o.board)];
         if (trio) boards.push(clone(bA || bB || o.board));
         if (o.board === IN.parked) IN.parked = null; if (IN.warmed === o.board) IN.warmed = null;
         IN.qFlip = IN.qFlip || new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
@@ -1074,8 +1081,8 @@
         IN.yClear = Math.max(rb.max.y, new THREE.Box3().setFromObject(ground).max.y) + 0.05;
         DU = { _bb: new THREE.Box3(), rb: rb.clone(), t: 0, P: [], boards, share: [shareA, shareB, false], inBay: false, bay: null, flew: false, warp: null, scene, camLook: new THREE.Vector3().copy(TARGET), camPos: new THREE.Vector3(), mid: new THREE.Vector3(), Hmid: new THREE.Vector3() };
         const NOSE = new THREE.Vector3(0, 0, -1), rideYaw = Math.atan2(NOSE.x, NOSE.z);
-        (trio ? [A, B, C3] : [A, B]).forEach((X, i) => {
-          const side = trio ? [-1, 1, 0][i] : (i === 0 ? -1 : 1), b = boards[i], d = {};
+        (soloLaunch ? [A] : trio ? [A, B, C3] : [A, B]).forEach((X, i) => {
+          const side = soloLaunch ? -1 : trio ? [-1, 1, 0][i] : (i === 0 ? -1 : 1), b = boards[i], d = {};
           X.headFwd = X.headFwd || headForward(X);
           X.root.updateMatrixWorld(true);
           // board size from what is on screen: her bone-chain height x the gameplay board:rider ratio over the board's own world length (as the v151 intro)
@@ -1149,6 +1156,7 @@
         // clean dark cross-dissolve (full-frame, never a 2D white elliptical gradient)
         try { const wv = document.createElement('div'); wv.className = 'ms-dissolve'; wv.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;z-index:1;background:#05070c';
           (cv.parentNode || document.body).insertBefore(wv, cv.nextSibling); DU.warp = wv; } catch (e) { DU.warp = null; }
+        DU.solo = soloLaunch; DU.spr = soloLaunch ? new Float32Array(6) : null; DU.sprFoot = false; DU.sprLift = false; DU.windImp = 0;
         IN.duo = true; IN.t = 0; IN.w = 0; IN.onFly = o.onFlyOff; IN.flew = false; IN.board = boards[0]; IN.sharedTex = true; IN.lift = false; IN.dep = null; IN.list = null; IN._n = 0; IN._s = 0; MS.half = false;
         // compile both boards (and, a moment later and off the critical path, the bay) before the first fly-in frame
         boards.forEach(b => { b.visible = true; });
@@ -1158,13 +1166,29 @@
           boards.forEach(b => { b.visible = true; }); IN.on = true; clearAllSeatCols(); info('duo launch on (' + Math.round(performance.now() - now0) + ' ms)');
           // (v379) the bay AND the riders are compiled for the bay's lights before the switch: v378 compiled only the empty bay, so on a phone both riders'
           // materials (+ shadow variants) compiled on their first bay frame, the boards flew in empty and the riders popped on ~3 s later (Justin's recording)
-          const buildBaySoon = () => { if (!DU || DU.bay) return; try { DU.bay = buildBay(Math.max(A.du.Lb, B.du.Lb), Math.max(A.du.Wb, B.du.Wb)); DU.bay.cam.position.set(0, DU.bay.Hy * 0.5, DU.bay.Lz * 0.4); DU.bay.cam.lookAt(0, 1, 0);
+          const buildBaySoon = () => { if (!DU || DU.bay) return; try { DU.bay = buildBay(Math.max(A.du.Lb, B && B.du ? B.du.Lb : 0), Math.max(A.du.Wb, B && B.du ? B.du.Wb : 0)); DU.bay.cam.position.set(0, DU.bay.Hy * 0.5, DU.bay.Lz * 0.4); DU.bay.cam.lookAt(0, 1, 0);
             const D0 = DU, bs = DU.bay.scene, bc = DU.bay.cam, pr = [];
             if (window.DMBootFit && window.DMBootFit.prewarm) { const c = (o, tgt) => { pr.push(window.DMBootFit.prewarm(renderer, o, bc, { targetScene: tgt, timeoutMs: 1500 })); };
               c(bs); DU.P.forEach((X) => { c(X.holder, bs); c(X.du.board, bs); if (X.du.jets) c(X.du.jets.group, bs); }); }
             Promise.all(pr).then(() => { if (DU === D0) { DU.bayReady = true; info('cargo bay + riders compiled'); } }); } catch (e) { info('bay build failed:', e && e.message); } };
           if (o.syncBay || window.__MS_DEBUG) buildBaySoon(); else setTimeout(buildBaySoon, 1200);
         });
+      };
+      // (t2007u) solo Ariel: zero-allocation scalar spring-dampers (semi-implicit Euler, sub-stepped <= 1/120 s) for the board's heave / pitch / roll.
+      // State lives on DU.spr (allocated once in duoStart); nothing is allocated per frame.
+      const sprStep = (S, k, dt, w, z) => {
+        let left = Math.min(dt, 0.05); const h = 1 / 120;
+        while (left > 1e-6) { const ds = left > h ? h : left; left -= ds;
+          S[k + 1] += (-w * w * S[k] - 2 * z * w * S[k + 1]) * ds; S[k] += S[k + 1] * ds; }
+      };
+      // S layout: [heave, heaveV, pitch, pitchV, roll, rollV]
+      const boardSpring = (DU, b, dt) => {
+        const S = DU.spr; if (!S) return;
+        sprStep(S, 0, dt, 11, 0.32); sprStep(S, 2, dt, 9, 0.3); sprStep(S, 4, dt, 8, 0.28);
+        if (Math.abs(S[0]) < 1e-5 && Math.abs(S[1]) < 1e-4) { S[0] = 0; S[1] = 0; }
+        b.position.y += S[0];
+        if (S[2] !== 0) b.quaternion.multiply(_dq.q.setFromAxisAngle(_dq.v.set(1, 0, 0), S[2]));
+        if (S[4] !== 0) b.quaternion.multiply(_dq.q2.setFromAxisAngle(_dq.v2.set(0, 0, 1), S[4]));
       };
       // boards + holders for this frame (before the poses)
       const duoPre = (dt) => {
@@ -1200,12 +1224,23 @@
             const D = DU.dep[i], ds = Math.min(dt, 0.05), tt = t - DU.tDep - i * 0.3; D.v = 12 * smooth(0, 2.2, tt); D.s += D.v * ds;
             b.position.set(d.H.x + d.side * 0.55 * Math.sin(tt * 0.9) * smooth(0, 1.5, tt), d.H.y + 0.34 * D.s * smooth(0.3, 2.0, tt) + 0.25 * smooth(0, 2.4, tt), d.H.z - D.s);   // (v379) lift off from the ground and climb ~19 deg (the camera pans up after them), clear of the rocks / far ridges
             b.quaternion.copy(d.Q).premultiply(_dq.q.setFromAxisAngle(_dq.v.set(1, 0, 0), 0.22 * smooth(0, 1.4, tt))).premultiply(_dq.q2.setFromAxisAngle(_dq.v2.set(0, 0, -1), d.side * 0.12 * Math.cos(tt * 0.9) * smooth(0, 1.5, tt)));
+            if (DU.solo) {   // (t2007u) carving departure arc off the rock: she banks into a wide carve, then rolls out toward the horizon
+              const cu = Math.min(1, tt / 4.6), carve = 4 * cu * (1 - cu) * smooth(0, 0.8, tt);   // half-sine-like hump without a pi literal
+              b.position.x += d.side * -1.6 * carve; b.position.y += 0.35 * carve;
+              b.quaternion.premultiply(_dq.q2.setFromAxisAngle(_dq.v2.set(0, 0, -1), -d.side * 0.3 * carve));
+            }
           }
           if (!DU.inBay && d.yClear) {   // (v379) local floor: ground under the footprint (analytic groundH, no raycast) + the boulder top where it overlaps
             const bb = DU._bb; b.updateMatrixWorld(true); bb.setFromObject(b);
             let need = Math.max(groundH(bb.min.x, bb.min.z), groundH(bb.max.x, bb.max.z), groundH(bb.min.x, bb.max.z), groundH(bb.max.x, bb.min.z), groundH((bb.min.x + bb.max.x) * 0.5, (bb.min.z + bb.max.z) * 0.5)) + 0.12;
             const R = DU.rb; if (bb.max.x > R.min.x && bb.min.x < R.max.x && bb.max.z > R.min.z && bb.min.z < R.max.z) need = Math.max(need, R.max.y + 0.06);
             const lift = need - bb.min.y; if (lift > 0) b.position.y += lift;
+          }
+          if (DU.solo && DU.spr && i === 0) {   // (t2007u) footfall dip / tilt / rebound on the deck, then the takeoff impulse
+            const S = DU.spr;
+            if (!DU.sprFoot && t >= d.tS0 + d.stepDur * 0.62) { DU.sprFoot = true; S[1] -= 0.55; S[3] += 0.42; S[5] -= d.side * 0.5; }
+            if (!DU.sprLift && t >= DU.tDep) { DU.sprLift = true; S[1] += 0.7; S[3] -= 0.5; DU.windImp = 1; }
+            if (!DU.inBay) boardSpring(DU, b, dt);
           }
           b.updateMatrixWorld(true);
           if (d.jets) {
@@ -1243,8 +1278,19 @@
         for (let i = 0; i < DU.P.length; i++) {
           const X = DU.P[i], d = X.du;
           if (d.wR > 0) d.walk.apply(t < d.tW0 ? 0 : (t - d.tW0) * 1.0, d.wR);
-          const wS = smooth(d.tS0 - 0.12, d.tS0 + 0.12, t); if (wS > 0 && t < d.tL + 1.0) d.step.applyClamped((t - d.tS0) * (d.step.dur * 0.98 / d.stepDur), wS * (1 - smooth(d.tL, d.tL + 0.9, t)));
-          const wT = smooth(d.tL - 0.15, d.tL + 0.85, t); if (wT > 0) standPose(X, t, wT);
+          let wT = smooth(d.tL - 0.15, d.tL + 0.85, t);
+          // (t2007u) optional MotionBricks hooks (ui/dm-motion-bricks.js may or may not be merged): phase-matched walk -> Mount_Step entry and
+          // endpoint-gap residual smoothing into the standing stance.  Absent or throwing -> the plain timeline above, unchanged.
+          let stepT = (t - d.tS0) * (d.step.dur * 0.98 / d.stepDur);
+          const MB = window.DMMotionBricks;
+          if (MB && d.step) {
+            try {
+              if (typeof MB.phaseMatch === 'function' && d.walk) { const ph = MB.phaseMatch(d.walk.dur ? (t - d.tW0) / d.walk.dur : 0, d.step.dur); if (typeof ph === 'number' && isFinite(ph)) { if (d.mbOff == null && t >= d.tS0) d.mbOff = ph; if (d.mbOff) stepT += d.mbOff; } }
+              if (typeof MB.residualWeight === 'function' && wT > 0) { const rw = MB.residualWeight(Math.max(0, t - d.tL)); if (typeof rw === 'number' && isFinite(rw)) wT *= Math.min(1, Math.max(0, rw)); }
+            } catch (e) { d.mbOff = 0; }
+          }
+          const wS = smooth(d.tS0 - 0.12, d.tS0 + 0.12, t); if (wS > 0 && t < d.tL + 1.0) d.step.applyClamped(stepT, wS * (1 - smooth(d.tL, d.tL + 0.9, t)));
+          if (wT > 0) standPose(X, t, wT);
           const wl = smooth(d.dl + 0.4, d.dl + 1.3, t) * (1 - smooth(d.tR0 + 0.4, d.tR0 + 1.5, t));
           if (wl > 0.001 && !DU.inBay) { X.root.updateMatrixWorld(true); lookAtPoint(X, d.board.position, wl); }
           X.root.updateMatrixWorld(true);
@@ -1265,8 +1311,13 @@
         _dq.v.copy(TARGET); _dq.v.y += 0.15 * k1;
         if (k1 > 0) { DU.mid.set(0, TARGET.y + 0.2, 0); _dq.v.lerp(DU.mid, 0.35 * k1); }
         if (kd > 0) { DU.mid.set(0, 0, 0); DU.P.forEach(X => DU.mid.add(X.du.board.position)); DU.mid.multiplyScalar(1 / DU.P.length); DU.mid.y += 0.35; _dq.v.lerp(DU.mid, 0.75 * kd); }
+        if (DU.solo) {   // (t2007u) fluid Coral-style sweep: the camera arcs sideways around the rock through the walk and swings behind her on the carve (continuous, no cuts)
+          const ks = smooth(0.6, 4.2, t) * (1 - smooth(DU.tBay - 1.6, DU.tBay, t));
+          const su = Math.min(1, Math.max(0, (t - 0.6) / Math.max(1, DU.tBay - 0.6))); camera.position.x += 1.9 * 4 * su * (1 - su) * ks;
+          camera.position.y += 0.35 * kd;
+        }
         camAvoid(camera.position);
-        DU.camLook.lerp(_dq.v, 0.12); camera.lookAt(DU.camLook);
+        DU.camLook.lerp(_dq.v, DU.solo ? 0.08 : 0.12); camera.lookAt(DU.camLook);
       };
       // the switch to the cargo bay (at the warp flash's peak): pilots and boards move into the bay scene
       const duoEnterBay = () => {
@@ -1468,6 +1519,9 @@ IN.D.copy(IN.Dl); b.localToWorld(IN.D); IN.D.y += 0.03;
         if (!IN.on) { tickSeatCols(A); if (B) tickSeatCols(B); if (C3 && C3.cols) tickSeatCols(C3); }
         if (IN.duo && DU) duoPost();
         if (hair) { wind.set(IN.on ? (0.35 + 0.25 * Math.sin(t * 0.37)) : (0.08 + 0.05 * Math.sin(t * 0.31)), 0.01, IN.on ? (0.15 + 0.2 * Math.sin(t * 0.53 + 1)) : (0.04 + 0.03 * Math.sin(t * 0.47))); hair.params.wind.copy(wind); }
+        if (DU && DU.solo && DU.windImp > 0 && hair && hair.params && hair.params.wind) {   // (t2007u) takeoff impulse into her strand hair
+          DU.windImp = Math.max(0, DU.windImp - dt * 0.9); hair.params.wind.z += 1.6 * DU.windImp; hair.params.wind.x += 0.5 * DU.windImp;
+        }
         if (B && B.hair && B.hair.params) { wind.set(IN.on ? (0.35 + 0.25 * Math.sin(t * 0.37 + 0.6)) : (0.08 + 0.05 * Math.sin(t * 0.31 + 0.6)), 0.01, IN.on ? (0.15 + 0.2 * Math.sin(t * 0.53 + 1.7)) : (0.04 + 0.03 * Math.sin(t * 0.47 + 0.8))); B.hair.params.wind.copy(wind); }
         if (IN.on && !IN.duo) introPost();
         for (let i = 0; i < NM; i++) { const o = i * 3; mp[o] += mv[o] * dt; mp[o + 1] += mv[o + 1] * dt + Math.sin(t * 0.7 + i) * 0.0008; mp[o + 2] += mv[o + 2] * dt; if (mp[o] > 6) mp[o] = -6; if (mp[o + 1] > 3.6) mp[o + 1] = 0; if (mp[o + 1] < 0) mp[o + 1] = 3.6; }
@@ -1521,7 +1575,7 @@ IN.D.copy(IN.Dl); b.localToWorld(IN.D); IN.D.y += 0.03;
         if (tAbs + 1e-4 < IN.t) return { ok: false, t: IN.t, reason: 'backward' };
         if (DU) DU.bayReady = true;   // seek is synchronous: the compile promise cannot resolve inside it (the hold is a real-time-only guard)
         if (DU && !DU.bay && tAbs >= (DU.tBay || 0) - 0.2) {
-          try { DU.bay = buildBay(Math.max(A.du.Lb, B.du.Lb), Math.max(A.du.Wb, B.du.Wb)); DU.bay.cam.position.set(0, DU.bay.Hy * 0.5, DU.bay.Lz * 0.4); DU.bay.cam.lookAt(0, 1, 0); } catch (e) { info('seek bay', e && e.message); }
+          try { DU.bay = buildBay(Math.max(A.du.Lb, B && B.du ? B.du.Lb : 0), Math.max(A.du.Wb, B && B.du ? B.du.Wb : 0)); DU.bay.cam.position.set(0, DU.bay.Hy * 0.5, DU.bay.Lz * 0.4); DU.bay.cam.lookAt(0, 1, 0); } catch (e) { info('seek bay', e && e.message); }
         }
         const step = 1 / 20; let n = 0;
         while (IN.t < tAbs - 1e-4 && n < 2400) {
