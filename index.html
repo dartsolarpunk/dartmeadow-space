@@ -183,7 +183,7 @@ if(location.search.indexOf('debug')!==-1){
   // PWA manifest: /manifest.webmanifest (linked in <head>; dark launch screen on Android)
 })();</script>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Rajdhani:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
-<script>/* (v353) build tag: bump together with CACHE_NAME in sw.js (tools/tests/build-tag.js).  Persisted quality records (ui/dm-budget.js, dm-governor.js) are dropped when it changes. */window.DM_BUILD='v392';try{console.log('[DM build] '+window.DM_BUILD);}catch(e){}</script>
+<script>/* (v353) build tag: bump together with CACHE_NAME in sw.js (tools/tests/build-tag.js).  Persisted quality records (ui/dm-budget.js, dm-governor.js) are dropped when it changes. */window.DM_BUILD='v393';try{console.log('[DM build] '+window.DM_BUILD);}catch(e){}</script>
 <script src="ui/dm-time.js?v=97"></script>
 <script src="ui/dm-earth.js?v=292"></script>
 <script src="ui/dm-earth-paint.js?v=290"></script>
@@ -218,6 +218,7 @@ if(location.search.indexOf('debug')!==-1){
 <script src="ui/dm-atmo-shell.js?v=332"></script>   <!-- (v297) DMAtmoShell.radii/worldR/ratio: the faded atmosphere perimeter of a body (Solenne 1.18 R) for the space -> world hand-off (Worlds) -->
 <script src="ui/dm-spawn.js?v=314"></script>   <!-- (v314) DMSpawn: new-game spawn in interstellar space near Sol + the arrival push-out from every world's hand-off radius -->
 <script src="ui/dm-pw-handoff.js?v=299"></script>   <!-- (v299) the space -> surface hand-off policy: pre-build hidden from PWS_OPEN, show the world + minimap globe at the DMAtmoShell perimeter (Worlds) -->
+<script src="ui/dm-space-handoff.js?v=393"></script>   <!-- (Coral/VU Cosmos) seamless vacuum <-> outer limb <-> inner sky <-> terrain atmosphere handoff -->
 <script>/* (v136) no-op stub so the flight loop can never throw if dm-perf.js failed to load */
 window.DMPerf=window.DMPerf||{on:false,b(){},e(){},mark(){},measure(n,f){return f();},frame(){},stats(){return {fps:0,avgMs:0,p95Ms:0,worstMs:0,minFps:0,cpu:{},gpu:null,sparse:null};},show(){},hide(){}};</script>
 <script>/* (v236) always-on frame-phase clock for the perf log: EMA of the main-thread ms spent in each phase of a frame (logic / world tick / scene render / atmosphere pass / HUD …),
@@ -7809,12 +7810,13 @@ function _buildJotsDustyAtmoShell(radius, opts){
       // (v332) a named air (mars / venus / titan) scatters its own albedo; giants and Rayleigh worlds lean toward their palette tint
       const _lk=opts.kind&&_ATMO_LOOK[_atmoLookKey(opts.kind)], co=_atmoCoeffs(_lk&&_lk.albedo?_lk:{},scatterMul,[tint.r,tint.g,tint.b]);
       const inS=_jotsShellAtmoColor(R,ATMO_R,co,sunDirU,densityFalloff);
-      atmoMat.colorNode=inS;
-      atmoMat.opacityNode=clamp(inS.r.add(inS.g).add(inS.b).mul(opts.opacityScale!=null?opts.opacityScale:0.55),0.0,1.0);
+      const outerFadeU=uniform(1.0);
+      atmoMat.colorNode=inS.mul(outerFadeU);
+      atmoMat.opacityNode=clamp(inS.r.add(inS.g).add(inS.b).mul(opts.opacityScale!=null?opts.opacityScale:0.55).mul(outerFadeU),0.0,1.0);
       const atmoMesh=new THREE.Mesh(new THREE.SphereGeometry(ATMO_R,32,24),atmoMat);
       atmoMesh.name='JOTS_DustyAtmo';
       atmoMesh.renderOrder=2;
-      atmoMesh.userData.jotsAtmo=true; atmoMesh.userData.shellR=ATMO_R; atmoMesh.userData.flipSide=true;
+      atmoMesh.userData.jotsAtmo=true; atmoMesh.userData.shellR=ATMO_R; atmoMesh.userData.flipSide=true; atmoMesh.userData.outerFadeU=outerFadeU;
       atmoMesh.userData.planetR=R; atmoMesh.userData.atmoTop=ATMO_R-R; atmoMesh.userData.atmoScatter=scatterMul; atmoMesh.userData.atmoTint=tint.getHex(); atmoMesh.userData.atmoKind=opts.kind||'giant';
       group.add(atmoMesh);
       _registerJotsAtmoFog({mesh:atmoMesh, sunDirU, planetCenterU});
@@ -8617,13 +8619,14 @@ async function buildProceduralPlanetMesh(radius, seedVal, colorHex, hasAtmospher
     const planetCenterU=uniform(new THREE.Vector3(0,0,0));   // registry / true-atmosphere pass only (the shell centres on its own world matrix)
     const ATMO_R=radius*atmoMul;
     const inS=_jotsShellAtmoColor(radius,ATMO_R,_atmoCoeffs(look),sunDirU,5.5);
-    atmoMat.colorNode=inS;
+    const outerFadeU=uniform(1.0);
+    atmoMat.colorNode=inS.mul(outerFadeU);
     const atmoOpScale=look.op;
-    atmoMat.opacityNode=clamp(inS.r.add(inS.g).add(inS.b).mul(atmoOpScale),0.0,1.0);
+    atmoMat.opacityNode=clamp(inS.r.add(inS.g).add(inS.b).mul(atmoOpScale).mul(outerFadeU),0.0,1.0);
     const atmoMesh=new THREE.Mesh(new THREE.SphereGeometry(ATMO_R,32,24),atmoMat);
     atmoMesh.name='JOTS_PlanetAtmo';
     atmoMesh.renderOrder=2;
-    atmoMesh.userData.jotsAtmo=true;
+    atmoMesh.userData.jotsAtmo=true; atmoMesh.userData.outerFadeU=outerFadeU;
     atmoMesh.userData.planetR=radius; atmoMesh.userData.atmoTop=ATMO_R-radius; atmoMesh.userData.atmoScatter=(look&&look.scatter)||2.2; atmoMesh.userData.atmoEarth=(_atmoLookKey(kind)==='earth'); atmoMesh.userData.atmoKind=kind; atmoMesh.userData.shellR=ATMO_R;
     _registerJotsAtmoFog({mesh:atmoMesh, sunDirU, planetCenterU});
     if(!window.__DISABLE_ATMO_MESH__) group.add(atmoMesh);
@@ -20723,7 +20726,8 @@ function _pwWorldTick(dt){
   PW._hzW=HZW; PW._hzD=HZD;
   const G=PW.ground; G.viewR=groundR; PW._groundR=groundR;
   // the sky dome thins to space as you climb (airless worlds: open space all the way down)
-  const pal=PW.pal, dome=pal.atmos?1-_smooth01((alt-400)/1400):0;
+  const pal=PW.pal, _shBl=(PW._shBl||(PW._shBl={dome:0,innerShell:0,outerShell:0,fogLift:0}));
+  const dome=window.DMSpaceHandoff?DMSpaceHandoff.computeBlend(alt,PWF.reveal,_pwHO.body===PW.body?_pwHO:null,!!pal.atmos,_shBl).dome:(pal.atmos?1-_smooth01((alt-400)/1400):0);
   PW.skyK=dome;
   // coming down to land: the ground under the board gets a bigger slice so it's finished at touchdown
   const landing=fly&&atmoState&&atmoState.landing;
@@ -20746,7 +20750,7 @@ function _pwWorldTick(dt){
   if(HZW>0&&k<0.999) fogEnd=Math.max(fogEnd,DMLod.horizonFog(fogEnd,HZD,HZW,groundR));   // (shield-lod) the haze opens toward 0.62 x that horizon on foot (weighted), so the far ground / peaks read instead of ending in fog at the walk radius; props keep PW._propFog above
   if(scene.fog){ scene.fog.far=fogEnd; scene.fog.near=near; }
   const farClip=space||dome<1?Math.max(4000,c.distanceTo(C)+R*1.2):Math.max(1200,groundR*1.15);
-  const nearClip=space?Math.max(0.1,Math.min(50,(PW.sp.fc||1)*20)):0.1+(Math.max(0.5,Math.min(6,calt*0.01))-0.1)*k;
+  const nearClip=window.DMSpaceHandoff?DMSpaceHandoff.nearClip(space,PW.sp?PW.sp.fc:1,calt,k):(space?Math.max(0.1,Math.min(50,(PW.sp.fc||1)*20)):0.1+(Math.max(0.5,Math.min(6,calt*0.01))-0.1)*k);
   if(Math.abs(cam.far-farClip)>farClip*0.05||Math.abs(cam.near-nearClip)>nearClip*0.05){ cam.far=farClip; cam.near=nearClip; cam.updateProjectionMatrix(); }
   _pwSeaFollow(lc.x,lc.z,Math.min(groundR,16384));   // (bubble-lod) the sea sheet follows the camera's ground point
   try{ if(window.DMWater&&DMWater.active) DMWater.tick(dt,{camera:cam,scene,x:px,z:pz,y:f.y,H,Hw:TERRAIN.Hw||null,mode:PW.mode}); }catch(e){ if(!window._dmwWarn){ window._dmwWarn=1; console.warn('[water] tick',e); } }
@@ -20781,7 +20785,8 @@ function _pwWorldTick(dt){
   const sky=TERRAIN.sky, ll=_skyLatLon(PW.site,px,pz);
   if(sky){ try{ _natSurfaceTick(sky,cam); }catch(e){} if(sky.setFade) sky.setFade(dome); sky.update(cam,dt,ll.lat,ll.lon,_pwStarsLive()); if(mode==='walk') _localClock('surface-grav',null,ll.lon); }
   else if(scene.userData.skyDome) scene.userData.skyDome.position.copy(c);
-  PW._atmoK=(1-dome)*(PWF.reveal);
+  PW._atmoK=window.DMSpaceHandoff?_shBl.innerShell:(1-dome)*(PWF.reveal);
+  if(PW.body&&window.DMSpaceHandoff) DMSpaceHandoff.applyOuterFade(PW.body,_shBl.outerShell);
   if(PW.atmo) PW.atmo.update(PW._atmoK,sky?sky.sunDir:null);
   if(TERRAIN.dust) TERRAIN.dust.update(dt,cam,px,pz,sky?sky.day:1);
   // Low tier: the shadow map refreshes every third frame
@@ -21102,6 +21107,7 @@ function _pwClose(opts){
   ['surface-overlay','atmo-overlay'].forEach(id=>{ const o=$(id); if(o){ o.style.display='none'; o.style.opacity=''; o.style.transition=''; o.style.pointerEvents=''; } });
   document.body.classList.remove('pw-hud');
   if(body&&body.mesh) body.mesh.visible=true;   // the orbit globe is the planet again
+  try{ if(body&&window.DMSpaceHandoff) DMSpaceHandoff.resetBody(body); }catch(e){}
   _pwfOff(); _pwfReveal(1);
   try{ if(window.DM_HAZ) DM_HAZ.close(scene); }catch(e){}   // detach the hazard / protection / underwater objects before the world's scene is disposed
   _crM('pw:close:fac');
@@ -21409,7 +21415,7 @@ function updateAtmoFlight(dt){
       if(_atmoHeight(x,z)+1.5>y){ tHit=Math.max(0.12,(k-1)/N); break; }
     }
     _atmoArm=(typeof _atmoArm==='number'?_atmoArm:1); _atmoArm+= (tHit-_atmoArm)*Math.min(1,dt*(tHit<_atmoArm?12:2.5));
-    if(_atmoArm<0.999) atmoCamera.position.copy(s.pos).addScaledVector(_atmoCamRel,_atmoArm).add(new THREE.Vector3(0,1.5*(1-_atmoArm),0));
+    if(_atmoArm<0.999){ atmoCamera.position.copy(s.pos).addScaledVector(_atmoCamRel,_atmoArm); atmoCamera.position.y+=1.5*(1-_atmoArm); }
   }
   { const cgh=_atmoHeight?_atmoHeight(atmoCamera.position.x,atmoCamera.position.z):-1e9; if(atmoCamera.position.y<cgh+2) atmoCamera.position.y=cgh+2; }
   atmoCamera.up.copy(_atmoCamUp);
@@ -21762,11 +21768,11 @@ function _pwSpaceStep(dt,first){
   // 2. fly — the space flight model, scaled by height
   let la=_pwsLatLonAlt(b,sp.pos);
   const sc=_pwSpaceScale(la.alt,b);
-  const p0=sp.pos.clone();
+  const p0=_pwVec(5).copy(sp.pos);
   const manual=!!(JOY.Lx||JOY.Ly||JOY.Rx||JOY.Ry||KEYS['KeyW']||KEYS['KeyS']||KEYS['KeyA']||KEYS['KeyD']||KEYS['ArrowUp']||KEYS['ArrowDown']||KEYS['ArrowLeft']||KEYS['ArrowRight']);
   if(manual&&S.out) S.out=false;
   if(!first) try{ updateFlight(dt); }catch(e){ _animLoopWarn('updateFlight',e); }
-  const step=sp.pos.clone().sub(p0);
+  const step=_pwVec(6).copy(sp.pos).sub(p0);
   sp.pos.copy(p0).addScaledVector(step,sc.f*sc.mk);
   // the autopilot out to space (TO SPACE)
   if(S.out) _pwSpaceOutTick(sp,b,sc,dt);
@@ -21812,7 +21818,7 @@ function _pwSpaceStep(dt,first){
 }
 // TO SPACE / LIFTOFF: keep climbing out (away from the ground and on along the heading) until the world closes
 function _pwSpaceOutTick(sp,b,sc,dt){
-  const up=_pwVec(2).copy(sp.pos).sub(b.mesh.position).normalize(), fwd=spForward(sp).clone();
+  const up=_pwVec(2).copy(sp.pos).sub(b.mesh.position).normalize(), fwd=_pwVec(7).copy(spForward(sp));
   const dir=up.multiplyScalar(0.8).addScaledVector(fwd,0.2).normalize();
   const spd=0.25*Math.max(0.05,sc.f);
   sp.vel.lerp(_pwVec(3).copy(dir).multiplyScalar(0.25),0.08);
@@ -21820,13 +21826,13 @@ function _pwSpaceOutTick(sp,b,sc,dt){
   _pwAimLevel(sp,b,dir,dt,2.4);
 }
 // face along `dir` with the world's up overhead (TO SPACE climbs out level)
-const _pwAimM=[null];
+const _pwAimM=[null,null];
 function _pwAimLevel(sp,b,dir,dt,rate){
-  const M=_pwAimM[0]||(_pwAimM[0]=new THREE.Matrix4());
+  const M=_pwAimM[0]||(_pwAimM[0]=new THREE.Matrix4()), aim=_pwAimM[1]||(_pwAimM[1]=new THREE.Quaternion());
   const up=_pwVec(4).copy(sp.pos).sub(b.mesh.position).normalize();
   if(Math.abs(up.dot(dir))>0.999) return;
   M.lookAt(sp.pos,_pwVec(1).copy(sp.pos).add(dir),up);
-  const aim=new THREE.Quaternion().setFromRotationMatrix(M);
+  aim.setFromRotationMatrix(M);
   spQuat(sp).slerp(aim,1-Math.exp(-(dt||1/60)*rate)).normalize(); try{ spSyncLegacy(sp); }catch(e){}
 }
 // Under the top of the air: the world's near ground takes over from open
@@ -21910,7 +21916,7 @@ function _pwHandoff(b,dr){
   H.step(st,dr,A?A.radii(b,1):1.1,_planetR());
   return st;
 }
-function _pwHandoffReset(b){ _pwHO.body=null; _pwHO.visible=false; _pwHO.reveal=0; try{ if(b&&window.DMAtmoShell) DMAtmoShell.forget(b); }catch(e){} }
+function _pwHandoffReset(b){ _pwHO.body=null; _pwHO.visible=false; _pwHO.reveal=0; _pwHO.downAlt=PWS_DOWN; try{ if(b&&window.DMAtmoShell) DMAtmoShell.forget(b); if(b&&window.DMSpaceHandoff) DMSpaceHandoff.resetBody(b); }catch(e){} }
 // the space minimap globe follows the same visible gate: a world the surface hand-off owns brings it up only at its shell
 function _pwGlobeNear(b){
   if(!b||b.isSystemEnter||!window.DMPwHandoff||window.DM_FLAT_WORLD||b.isAsteroid||b.type==='Comet') return b;
