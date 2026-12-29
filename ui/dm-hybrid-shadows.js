@@ -1,11 +1,16 @@
 /* ═══════════════════════════════════════════════════════════════════════════
  *  ui/dm-hybrid-shadows.js — Hybrid Shadow Maps + Real-Time Screen-Space
- *  Contact Shadows (SSCS) & Environment IBL Controller (v389).
+ *  Contact Shadows (SSCS) & Environment IBL Controller (v389 + Coral upgrade).
+ *
+ *  Ported and adapted from dartsolarpunk/coral:
+ *    - Light-space orthonormal texel-grid snapping, sun-direction quantization,
+ *      minimum elevation clamp, and elevation-adaptive normalBias:
+ *        dartsolarpunk/coral — src/world/weather.js (shadow())
  *
  *  Combines:
  *    1. Dynamic macro shadow maps (PCFSoftShadowMap, tight frustum tracking
- *       the active character & key light direction with texel-grid snapping
- *       and zero per-frame allocations).
+ *       the active character & key light direction with light-space texel-grid
+ *       snapping, adaptive normalBias, and zero per-frame allocations).
  *    2. Real-time single-pass TSL contact/horizon micro-shadow occlusion +
  *       energy-conserved environment IBL boost for character skin, cloth,
  *       and eyes (WebGPU/TSL + WebGL2 safe fallback; never calls PMREMGenerator).
@@ -40,7 +45,7 @@
   }
 
   function enabled() {
-    return !/[?&]hybridshadows=(off|0|false)/i.test(search());
+    return !/[?&]hybridshadows=(off|0|false)\b/i.test(search());
   }
 
   function config(overrides) {
@@ -58,12 +63,9 @@
     const o = occ == null ? 1 : clamp(occ, 0, 1);
     const ndl = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
     const ndv = Math.max(0, N[0] * V[0] + N[1] * V[1] + N[2] * V[2]);
-    // Horizon penumbra along the key light terminator
     const horizon = sstep(-0.24, 0.38, ndl);
-    // Downward-facing crease/cavity occlusion (chin, collarbone, bust, armpits, back of knee)
     const up = sstep(-0.55, 0.45, N[1]);
     const crease = 1 - c.creaseStrength * (1 - up);
-    // View-light grazing contact shadow
     const graze = sstep(0.0, 0.48, ndv * 0.55 + Math.max(0, ndl) * 0.45);
     const contact = 1 - c.contactStrength * (1 - horizon * (0.65 + 0.35 * graze));
     return clamp(o * crease * contact, c.minVis, 1.0);
@@ -139,11 +141,24 @@
   }
 
   // Dynamic zero-allocation shadow frustum tracker: repositions a directional key light
-  // around targetPos along lightDir (unit or unnormalized, pointing TOWARD the light),
-  // snapping to the shadow-map texel grid to prevent shadow edge swimming.
+  // around targetPos along lightDir (pointing TOWARD the light), snapping in light-space
+  // orthonormal texel coordinates (dartsolarpunk/coral src/world/weather.js) to eliminate
+  // shadow edge swimming and adapting normalBias for grazing solar elevations.
+  const _trackOpts = { half: 2.2, distance: 5.0, mapSize: 1024, snap: true, adaptiveBias: true, minElevation: 0.06, quantize: true };
   function trackShadowFocus(light, targetPos, lightDir, opts) {
     if (!light || !targetPos || !lightDir) return false;
     const o = opts || {};
+    const coral = W && W.DMCoralLighting;
+    if (coral && coral.fitDirectionalShadow) {
+      _trackOpts.half = o.half != null ? o.half : 2.2;
+      _trackOpts.distance = o.distance != null ? o.distance : 5.0;
+      _trackOpts.mapSize = (light.shadow && light.shadow.mapSize && light.shadow.mapSize.x) || o.mapSize || 1024;
+      _trackOpts.snap = o.snap !== false;
+      _trackOpts.adaptiveBias = o.adaptiveBias !== false;
+      _trackOpts.minElevation = o.minElevation != null ? o.minElevation : 0.06;
+      _trackOpts.quantize = o.quantize !== false;
+      return coral.fitDirectionalShadow(light, targetPos, lightDir, _trackOpts);
+    }
     const dist = o.distance != null ? o.distance : 5.0;
     const half = o.half != null ? o.half : 2.2;
     const mapSize = (light.shadow && light.shadow.mapSize && light.shadow.mapSize.x) || o.mapSize || 1024;
@@ -151,12 +166,30 @@
     const len = Math.hypot(dx, dy, dz);
     if (!(len > 1e-5)) { dx = 0.4; dy = 0.75; dz = 0.5; }
     else { dx /= len; dy /= len; dz /= len; }
+    const minElev = o.minElevation != null ? o.minElevation : 0.06;
+    if (minElev > 0 && dy < minElev) {
+      const hl = Math.hypot(dx, dz) || 1;
+      const k = Math.sqrt(Math.max(1 - minElev * minElev, 0)) / hl;
+      dx *= k; dy = minElev; dz *= k;
+    }
 
-    // Texel-size snap in world space (eliminates crawling shadow edges while moving)
+    // Light-space orthonormal texel snap (dartsolarpunk/coral src/world/weather.js)
     const texel = (2 * half) / Math.max(64, mapSize);
-    const tx = o.snap === false ? targetPos.x : Math.round(targetPos.x / texel) * texel;
-    const ty = o.snap === false ? targetPos.y : Math.round(targetPos.y / texel) * texel;
-    const tz = o.snap === false ? targetPos.z : Math.round(targetPos.z / texel) * texel;
+    let tx = targetPos.x, ty = targetPos.y, tz = targetPos.z;
+    if (o.snap !== false) {
+      const ux = 0, uy = 1, uz = 0.001;
+      let lxx = uy * dz - uz * dy, lxy = uz * dx - ux * dz, lxz = ux * dy - uy * dx;
+      const lxl = Math.hypot(lxx, lxy, lxz) || 1;
+      lxx /= lxl; lxy /= lxl; lxz /= lxl;
+      const lyx = dy * lxz - dz * lxy, lyy = dz * lxx - dx * lxz, lyz = dx * lxy - dy * lxx;
+      const a = tx * lxx + ty * lxy + tz * lxz;
+      const b = tx * lyx + ty * lyy + tz * lyz;
+      const da = Math.round(a / texel) * texel - a;
+      const db = Math.round(b / texel) * texel - b;
+      tx += lxx * da + lyx * db;
+      ty += lxy * da + lyy * db;
+      tz += lxz * da + lyz * db;
+    }
 
     if (light.target && light.target.position) {
       light.target.position.set(tx, ty, tz);
@@ -164,6 +197,10 @@
     }
     light.position.set(tx + dx * dist, ty + dy * dist, tz + dz * dist);
     if (light.shadow && light.shadow.camera && light.isDirectionalLight) {
+      if (o.adaptiveBias !== false) {
+        const elev = clamp(Math.abs(dy), 0, 1);
+        light.shadow.normalBias = texel * (0.4 + 1.6 * Math.pow(1 - elev, 4));
+      }
       const cam = light.shadow.camera;
       if (Math.abs(cam.right - half) > 1e-4) {
         cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;

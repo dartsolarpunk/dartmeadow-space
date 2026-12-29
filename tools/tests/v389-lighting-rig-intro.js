@@ -65,7 +65,7 @@ ok(/configureKeyShadow/.test(mwSrc), 'dm-menuworld.js applyBayStudioLights enabl
 
 const csSrc = fs.readFileSync(path.join(ROOT, 'ui/dm-charselect.js'), 'utf8');
 ok(/pad\.receiveShadow\s*=\s*true/.test(csSrc), 'dm-charselect.js enables pad.receiveShadow');
-ok(/DMCharLook\.tick\(dt,\s*\{\s*THREE:\s*W\.THREE,\s*scene:\s*S\.X\.scene,\s*env:\s*'studio'\s*\}\)/.test(csSrc), 'dm-charselect.js ticks DMCharLook for studio env');
+ok(/(?:DMCharLook\.tick\(dt,\s*\{\s*THREE:\s*W\.THREE,\s*scene:\s*S\.X\.scene,\s*env:\s*'studio'\s*\}\)|DMCharLook\.tick\(dt,\s*_csLookOpts\))/.test(csSrc) && /env:\s*'studio'/.test(csSrc), 'dm-charselect.js ticks DMCharLook for studio env');
 
 // 3. Issue #4: Emma defaultHands frame-0 quaternions
 const charsSrc = fs.readFileSync(path.join(ROOT, 'ui/dm-chars.js'), 'utf8');
@@ -75,7 +75,7 @@ ok(/def\.defaultHands/.test(msSrc) && /hands:\s*initHands/.test(msSrc), 'dm-menu
 
 // 4. Issue #5: Resume Game fly-off animation restored
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-ok(/ui\/dm-hybrid-shadows\.js\?v=390/.test(html) && html.indexOf('ui/dm-hybrid-shadows.js') < html.indexOf('ui/dm-charlook.js'), 'index.html loads dm-hybrid-shadows.js?v=390 before dm-charlook.js');
+ok(/ui\/dm-hybrid-shadows\.js\?v=\d+/.test(html) && html.indexOf('ui/dm-hybrid-shadows.js') < html.indexOf('ui/dm-charlook.js'), 'index.html loads dm-hybrid-shadows.js before dm-charlook.js');
 ok(/const _fromMenu=\(STATE\.screen==='menu'\|\|STATE\.screen==='loading'\);/.test(html), 'launchFlight triggers _introBegin from menu even when flightInited is true');
 ok(/cv\.style\.transition='';\s*cv\.style\.opacity='1';/.test(html), '_introBegin resets menu canvas opacity to 1');
 ok(/performance\.now\(\)-\(INTRO\.t0v\|\|0\)<650/.test(html) && /#jots-mode,#resume-btn,#start-btn/.test(html), '_introSkipTap protects launch tap with 650ms window & button exclusion');

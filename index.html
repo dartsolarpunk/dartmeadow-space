@@ -183,7 +183,7 @@ if(location.search.indexOf('debug')!==-1){
   // PWA manifest: /manifest.webmanifest (linked in <head>; dark launch screen on Android)
 })();</script>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Rajdhani:wght@300;400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
-<script>/* (v353) build tag: bump together with CACHE_NAME in sw.js (tools/tests/build-tag.js).  Persisted quality records (ui/dm-budget.js, dm-governor.js) are dropped when it changes. */window.DM_BUILD='v399';try{console.log('[DM build] '+window.DM_BUILD);}catch(e){}</script>
+<script>/* (v353) build tag: bump together with CACHE_NAME in sw.js (tools/tests/build-tag.js).  Persisted quality records (ui/dm-budget.js, dm-governor.js) are dropped when it changes. */window.DM_BUILD='v400';try{console.log('[DM build] '+window.DM_BUILD);}catch(e){}</script>
 <script src="ui/dm-time.js?v=97"></script>
 <script src="ui/dm-earth.js?v=292"></script>
 <script src="ui/dm-earth-paint.js?v=290"></script>
@@ -1104,12 +1104,13 @@ body[data-dm-screen]:not([data-dm-screen="flight"]) #dm-flash,body[data-dm-scree
 <script src="ui/dm-menuworld.js?v=390" defer></script>   <!-- 3D world behind the character select + studio (hangar bay / observation deck, planet, stars); ?menuscene=off|low -->
 <script src="ui/dm-chars.js?v=392" defer></script>   <!-- character registry + profile (selection / colours / logos); pure data -->
 <script src="ui/dm-charpaint.js?v=392" defer></script>   <!-- applies the player's colours / logos to a loaded character (studio + game) -->
-<script src="ui/dm-hybrid-shadows.js?v=390" defer></script>
-<script src="ui/dm-scene-light.js?v=390" defer></script>
+<script src="ui/dm-coral-lighting.js?v=400" defer></script>   <!-- Coral-framework GI, dynamic PMREM/IBL, Chapman scattering, underwater optics, & texel-snapped shadows (dartsolarpunk/coral) -->
+<script src="ui/dm-hybrid-shadows.js?v=400" defer></script>
+<script src="ui/dm-scene-light.js?v=400" defer></script>
 <script src="ui/dm-skin-sss.js?v=390" defer></script>   <!-- real-time WebGPU/TSL subsurface scattering (SSS) & youthful skin micro-detail; ?sss=off|natural|emma|ariel|studio|bunny -->
 <script src="ui/dm-charlook.js?v=390" defer></script>   <!-- the character look: smooth normals, soft sky / rim / matcap light + skin wrap on every pilot, game + studio; ?charlook=off|low|high  ?charenv=analytic|matcap|both -->
 <script src="ui/dm-decalflow.js?v=366" defer></script>   <!-- staged logo flow (pending / apply / reset / delete) + placement pad geometry; pure logic -->
-<script src="ui/dm-charselect.js?v=399" defer></script>   <!-- character select cards + one-canvas studio -->
+<script src="ui/dm-charselect.js?v=400" defer></script>   <!-- character select cards + one-canvas studio -->
 <script src="ui/dm-starbubble.js?v=373" defer></script>
 <script src="ui/dm-hazard.js?v=372" defer></script>   <!-- hazard registry + exposure clock + protection LED / crown glow (the protective orb is gone) -->
 <script src="ui/dm-hazardhud.js?v=357" defer></script>   <!-- the hazard band / type / safe-time HUD (only while a hazard is sensed) -->
@@ -19374,7 +19375,7 @@ function renderWithPostFX(){
   // WebGLRenderTarget) cannot run under WebGPURenderer's node pipeline and
   // was unreachable behind `|| true`; it has been removed.
   const _rt0 = performance.now();
-  try{ if(window.DMSceneLight&&typeof flightScene!=='undefined'&&flightScene) DMSceneLight.apply(flightScene,flightRenderer,THREE); }catch(e){}
+  try{ if(window.DMSceneLight&&typeof flightScene!=='undefined'&&flightScene){ const _sl=window._dmSlSp||(window._dmSlSp={profile:'space',sunDir:null,bounce:null,skipStats:true}); const _sd=window._dmSlSunDir||(window._dmSlSunDir=new THREE.Vector3()); const _vp=(typeof boardFlight!=='undefined'&&boardFlight&&boardFlight.position)?boardFlight.position:((typeof flightCamera!=='undefined'&&flightCamera)?flightCamera.position:null); if(typeof _sunLight!=='undefined'&&_sunLight&&_sunLight.position){ _sd.copy(_sunLight.position); if(_vp) _sd.sub(_vp); if(_sd.lengthSq()>1e-6) _sd.normalize(); else _sd.set(1,0.3,0.2).normalize(); _sl.sunDir=_sd; } else { _sl.sunDir=null; } _sl.bounce=(typeof _dmBn!=='undefined'&&_dmBn.out&&_dmBn.out.I>0)?_dmBn.out:null; DMSceneLight.apply(flightScene,flightRenderer,THREE,_sl); } }catch(e){}
   try{ if(flightRenderer.shadowMap&&flightRenderer.shadowMap.autoUpdate===false&&flightRenderer.shadowMap.enabled&&(GFX.shadowSize||0)>512) flightRenderer.shadowMap.autoUpdate=true; }catch(e){}   // (perf-stability) the world's slow-frame shadow cadence (_pwWorldTick) must not leak into the flight scene's shadows
   flightRenderer.setRenderTarget(null);
   const _spec=window.DMSpec&&DMSpec.on; if(_spec) try{ DMSpec.pre(flightCamera); }catch(e){}
@@ -20817,6 +20818,7 @@ function _pwWorldTick(dt){
   try{ if(window.DMWater&&DMWater.active) DMWater.tick(dt,{camera:cam,scene,x:px,z:pz,y:f.y,H,Hw:TERRAIN.Hw||null,mode:PW.mode}); }catch(e){ if(!window._dmwWarn){ window._dmwWarn=1; console.warn('[water] tick',e); } }
   try{ if(window.DMLight&&DMLight.on) DMLight.tick(dt,{x:px,y:f.y,z:pz,H,sunDir:_pwKeyDir(),day:TERRAIN.sky?TERRAIN.sky.day:1,scene,renderer:flightRenderer,walk:mode!=='space'}); }catch(e){ if(!window._dmlWarn){ window._dmlWarn=1; console.warn('[light] tick',e); } }   // (ui/dm-light.js) time-sliced probe + height-cache update, amortised <= ~1-2 ms
   try{ if(window.DMVLight&&DMVLight.on) DMVLight.tick(dt,{camera:cam,scene,sunDir:_pwKeyDir(),day:TERRAIN.sky?TERRAIN.sky.day:1,groundY:gH,walk:mode!=='space'}); }catch(e){ if(!window._dmvlWarn){ window._dmvlWarn=1; console.warn('[vlight] tick',e); } }   // (ui/dm-vlight.js) light list -> fog in-scatter uniforms
+  try{ if(window.DMSceneLight&&scene){ const _sl=window._dmSlPw||(window._dmSlPw={profile:'planet',sunDir:null,atmos:true,underwaterDepth:0,skipShadowSweep:true,skipStats:true}); const _uwD=(!space&&window.JOTS_WATER&&typeof window.JOTS_WATER.immersionDepth==='function')?window.JOTS_WATER.immersionDepth(PW._camFlat?PW._camFlat.p:cam.position):0; _sl.profile=_uwD>0?'underwater':'planet'; _sl.sunDir=_pwKeyDir(); _sl.atmos=!!(PW.pal&&PW.pal.atmos); _sl.underwaterDepth=_uwD; DMSceneLight.apply(scene,flightRenderer,THREE,_sl); } }catch(e){}
   _pwPropsTick(lc.x,lc.z,space?1e9:(fly?lc.agl:0),px,pz);   // (bubble-lod) chunks / far canopy centred on the camera's ground point; colliders stay with the driver (px, pz)
   if((PW._lqF=(PW._lqF||0)+1)%6===3) _lodQTick();   // (fov-fill 2) the quality fade chain's distances -> uniforms, a few times a second (no allocation)
   try{ if(window.DMPlaces) DMPlaces.tick(dt,_plEnv()); if(window.DMCreatures) DMCreatures.tick(dt,_plEnv()); }catch(e){ if(!window._plWarn){ window._plWarn=1; console.warn('[places]',e); } }
@@ -21156,6 +21158,7 @@ function _pwClose(opts){
   try{ if(window.DMPlaces) DMPlaces.onWorldClose(); }catch(e){}   // our group + caches go before the scene is disposed
   const scene=PW.scene, body=PW.body; ++PW.gen;
   try{ if(window.DMVLight) DMVLight.release(scene); }catch(e){}
+  try{ if(window.DMSceneLight&&scene) DMSceneLight.dispose(scene); }catch(e){}
   try{ if(window.DMFlash&&scene!==flightScene) DMFlash.releaseScene(scene); }catch(e){}   // (ui/dm-flash.js) the closed world's spot + shadow map + beam mesh are freed now   // (ui/dm-vlight.js) drop the fog node, keep no scene reference
   PW.active=false; PW.opening=false;
   surfaceActive=false; atmoActive=false; PW.mode=null; PW.blend=null; PW.sp=null; PW._camFlat=null; PW.atmo=null;
