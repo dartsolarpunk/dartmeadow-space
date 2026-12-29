@@ -118,5 +118,69 @@ for (let i = 0; i < 1000; i++) {
 }
 ok(sameRef, '1000 evaluate() calls reuse state object without allocating');
 
+
+// 9. Watcher CODE NAY Blocker #1: JOTS_WATER.immersionDepth + !space guard
+ok(/!space&&window\.JOTS_WATER&&typeof window\.JOTS_WATER\.immersionDepth==='function'\)\?window\.JOTS_WATER\.immersionDepth\(PW\._camFlat\|\|cam\.position\):0/.test(html), 'index.html uses JOTS_WATER.immersionDepth(PW._camFlat||cam.position) with !space guard');
+ok(!/TERRAIN\.Hw\(cam\.position\.x/.test(html), 'index.html no longer uses TERRAIN.Hw for underwater depth');
+
+// 10. Watcher CODE NAY Blocker #2: viewer-relative orbital star dir & bn.rgb[0..2] bounce color
+ok(/_sd\.copy\(_sunLight\.position\); if\(_vp\) _sd\.sub\(_vp\)/.test(html), 'index.html computes viewer-relative orbital star direction');
+C.evaluate({ profile: 'space', sunDir: { x: 1, y: 0, z: 0 }, bounce: { rgb: [0.95, 0.25, 0.10], I: 1.0 } }, st);
+ok(st.hemiGround.r > st.hemiGround.b * 2.0 && st.ground.r > st.ground.b * 2.0, 'space bounce reads bn.rgb[0..2] (red Mars bounce > blue)');
+
+// 11. Watcher CODE NAY Blocker #3, #4, #6: DMSceneLight skipShadowSweep, castShadow===false preservation, dispose removes S.seen, zero throttled traverse
+globalThis.DMCoralLighting = C;
+require(path.join(ROOT, 'ui/dm-scene-light.js'));
+const SL = globalThis.DMSceneLight;
+let traverseCount = 0;
+const moonL = { isDirectionalLight: true, name: 'JOTS_MoonFillPW', castShadow: false, shadow: { mapSize: { x: 512, y: 512, set(a,b){this.x=a;this.y=b;} }, camera: { left:-8,right:8,top:8,bottom:-8,near:0.5,far:50,updateProjectionMatrix(){} } }, userData: {} };
+const natL  = { isPointLight: true, name: 'JOTS_NatPool', castShadow: false, shadow: { mapSize: { x: 256, y: 256, set(a,b){this.x=a;this.y=b;} }, camera: { near:0.5,far:10,updateProjectionMatrix(){} } }, userData: {} };
+const lowSun = { isDirectionalLight: true, name: 'Sun', castShadow: true, shadow: { mapSize: { x: 512, y: 512, set(a,b){this.x=a;this.y=b;} }, bias: -0.0004, normalBias: 0, camera: { left:-45,right:45,top:45,bottom:-45,near:0.5,far:200,updateProjectionMatrix(){} } }, userData: { shadowKey: true } };
+const mockScene = { userData: {}, environment: null, environmentIntensity: 1, traverse(fn) { traverseCount++; fn(moonL); fn(natL); fn(lowSun); } };
+globalThis.GFX = { shadows: true, shadowSize: 512 };
+// skipShadowSweep: true must not traverse at all or mutate lights
+traverseCount = 0;
+const rPw = SL.apply(mockScene, { isMockRenderer: true }, mockTHREE, { profile: 'planet', minIntervalMs: 1000, skipShadowSweep: true, skipStats: true, force: true });
+ok(rPw === null && traverseCount === 0 && moonL.castShadow === false && natL.castShadow === false && lowSun.shadow.mapSize.x === 512, 'skipShadowSweep + skipStats skips traverse and preserves PW lights/512 map');
+// Throttled apply must return null with 0 traverses
+traverseCount = 0;
+const rThrot = SL.apply(mockScene, { isMockRenderer: true }, mockTHREE, { profile: 'planet', minIntervalMs: 1000 });
+ok(rThrot === null && traverseCount === 0, 'throttled DMSceneLight.apply does zero scene.traverse calls');
+// Even with shadow sweep enabled, explicit castShadow===false and Low 512 shadowSize are preserved
+SL.apply(mockScene, { isMockRenderer: true }, mockTHREE, { profile: 'builder', minIntervalMs: 0, force: true });
+ok(moonL.castShadow === false && natL.castShadow === false && lowSun.shadow.mapSize.x === 512, 'shadow sweep preserves castShadow===false lights and GFX.shadowSize=512');
+// Dispose removes scene from SL.seen and nulls owned environment
+ok(SL.seen.indexOf(mockScene) >= 0, 'mockScene tracked in SL.seen while active');
+SL.dispose(mockScene);
+ok(SL.seen.indexOf(mockScene) === -1 && mockScene.environment === null, 'SL.dispose removes scene from SL.seen and clears environment');
+ok(/DMSceneLight\.dispose\(scene\)/.test(html), '_pwClose disposes PW.scene from DMSceneLight');
+ok(/DMSceneLight\.dispose\(X\.scene\)/.test(rd('ui/dm-charselect.js')), 'dm-charselect disposeSet disposes thumbnail/studio scene from DMSceneLight');
+delete globalThis.GFX;
+
+// 12. Watcher CODE NAY Blocker #5: WebGPU PMREM skip + sticky pmremFailed latch
+let pmremCtorCalls = 0;
+const mockTHREEWebGPU = {
+  RGBAFormat: 1, EquirectangularReflectionMapping: 2, SRGBColorSpace: 3, LinearFilter: 4,
+  DataTexture: class { constructor(d, w, h) { this.d = d; this.w = w; this.h = h; } dispose() {} },
+  PMREMGenerator: class { constructor() { pmremCtorCalls++; throw new Error('swizzle bug'); } },
+};
+const wgCtrl = C.createEnvController(mockTHREEWebGPU, { backend: { isWebGPUBackend: true } });
+wgCtrl.update(st, { force: true });
+wgCtrl.update(st, { force: true });
+ok(pmremCtorCalls === 0 && wgCtrl.kind === 'equirect-coral', 'WebGPU backend skips PMREMGenerator immediately');
+wgCtrl.dispose();
+const glFailCtrl = C.createEnvController(mockTHREEWebGPU, { backend: { isWebGPUBackend: false } });
+glFailCtrl.update(st, { force: true });
+glFailCtrl.update(st, { force: true });
+glFailCtrl.update(st, { force: true });
+ok(pmremCtorCalls === 1 && glFailCtrl.kind === 'equirect-coral', 'PMREMGenerator failure latches sticky pmremFailed (no 2s retry loop)');
+glFailCtrl.dispose();
+
+// 13. Watcher CODE NAY Blocker #6: zero literal pi constants anywhere in our lighting files
+for (const f of ['ui/dm-coral-lighting.js', 'ui/dm-scene-light.js', 'ui/dm-hybrid-shadows.js']) {
+  const src = rd(f);
+  ok(!/3\.14159|6\.28318|Math\.PI/.test(src), f + ' has zero literal pi constants');
+}
+
 console.log(fails ? fails + ' FAILED of ' + n : 'coral-lighting-unit OK (' + n + ' checks)');
 process.exit(fails ? 1 : 0);

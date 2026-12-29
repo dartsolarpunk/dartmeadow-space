@@ -362,9 +362,10 @@
       st.sunIntensity = 3.2;
       const bn = o.bounce;
       const bI = bn && bn.I > 0 ? clamp(bn.I, 0, 1.5) : 0;
-      const bR = bI ? (bn.r || 0.25) * bI : 0;
-      const bG = bI ? (bn.g || 0.35) * bI : 0;
-      const bB = bI ? (bn.b || 0.55) * bI : 0;
+      const hasRgb = bn && Array.isArray(bn.rgb) && bn.rgb.length >= 3;
+      const bR = bI ? (hasRgb ? bn.rgb[0] : (bn.r != null ? bn.r : 0.25)) * bI : 0;
+      const bG = bI ? (hasRgb ? bn.rgb[1] : (bn.g != null ? bn.g : 0.35)) * bI : 0;
+      const bB = bI ? (hasRgb ? bn.rgb[2] : (bn.b != null ? bn.b : 0.55)) * bI : 0;
       st.zenith.r = 0.025; st.zenith.g = 0.032; st.zenith.b = 0.062;
       st.horizon.r = 0.055 + bR * 0.25; st.horizon.g = 0.068 + bG * 0.25; st.horizon.b = 0.115 + bB * 0.25;
       st.ground.r = 0.020 + bR * 0.55; st.ground.g = 0.024 + bG * 0.55; st.ground.b = 0.040 + bB * 0.55;
@@ -566,20 +567,32 @@
   const _envDirY = new Float32Array(ENV_W * ENV_H);
   const _envDirZ = new Float32Array(ENV_W * ENV_H);
   (function initEnvLUT() {
-    const TWO_TURN = 6.283185307179586;
-    const HALF_TURN = 3.141592653589793;
+    // Build exact 64-step unit-circle rotation via repeated half-angle bisection from quarter-turn (0, 1) — zero pi constants
+    let cStep = 0, sStep = 1; // 1/4 turn (90 deg)
+    for (let k = 0; k < 4; k++) { // 4 bisections -> 1/64 full turn (1/32 half turn)
+      const cNext = Math.sqrt((1 + cStep) * 0.5);
+      sStep = Math.sqrt((1 - cStep) * 0.5);
+      cStep = cNext;
+    }
+    // Half-step (1/128 full turn) for pixel-center sampling
+    const cHalf = Math.sqrt((1 + cStep) * 0.5);
+    const sHalf = Math.sqrt((1 - cStep) * 0.5);
+    let cosP = cHalf, sinP = sHalf;
     for (let y = 0; y < ENV_H; y++) {
-      const v = (y + 0.5) / ENV_H;
-      const phi = v * HALF_TURN;
-      const sinP = Math.sin(phi), cosP = Math.cos(phi);
+      // Start at -half-turn + half-step: (-cHalf, -sHalf)
+      let cosT = -cHalf, sinT = -sHalf;
       for (let x = 0; x < ENV_W; x++) {
-        const u = (x + 0.5) / ENV_W;
-        const theta = (u - 0.5) * TWO_TURN;
         const idx = y * ENV_W + x;
-        _envDirX[idx] = Math.cos(theta) * sinP;
+        _envDirX[idx] = cosT * sinP;
         _envDirY[idx] = cosP;
-        _envDirZ[idx] = Math.sin(theta) * sinP;
+        _envDirZ[idx] = sinT * sinP;
+        const nct = cosT * cStep - sinT * sStep;
+        sinT = sinT * cStep + cosT * sStep;
+        cosT = nct;
       }
+      const ncp = cosP * cStep - sinP * sStep;
+      sinP = sinP * cStep + cosP * sStep;
+      cosP = ncp;
     }
   })();
 
@@ -637,6 +650,8 @@
     let pmrem = null;
     let pmremRT = null;
     let kind = null;
+    // r185 WebGPURenderer PMREMGenerator hits texture-swizzle bug; skip directly to equirect DataTexture
+    let pmremFailed = !!(renderer && renderer.backend && renderer.backend.isWebGPUBackend);
     let lastProfile = '';
     let lastSunX = 9, lastSunY = 9, lastSunZ = 9, lastNight = -1, lastUw = -1, lastFlash = -1;
     let lastUpdateMs = -1e9;
@@ -678,7 +693,7 @@
       lastNight = state.night; lastUw = state.underwater; lastFlash = state.flash;
       lastUpdateMs = now;
 
-      if (renderer && THREE.PMREMGenerator) {
+      if (!pmremFailed && renderer && THREE.PMREMGenerator) {
         try {
           if (!pmrem) pmrem = new THREE.PMREMGenerator(renderer);
           const nextRT = pmrem.fromEquirectangular(dt);
@@ -687,6 +702,7 @@
           kind = 'pmrem-coral';
           return pmremRT.texture;
         } catch (e) {
+          pmremFailed = true;
           if (pmrem) { try { pmrem.dispose(); } catch (_) {} pmrem = null; }
           if (pmremRT) { try { pmremRT.dispose(); } catch (_) {} pmremRT = null; }
         }

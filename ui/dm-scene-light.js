@@ -114,7 +114,8 @@
     if (ud._dmAllShadow) return;
     ud._dmAllShadow = 1;
     const cur = sh.mapSize ? sh.mapSize.x : 0;
-    let size = cur >= 1024 ? Math.min(cur, 2048) : 1024;
+    const gfxCap = (root.GFX && root.GFX.shadowSize > 0) ? root.GFX.shadowSize : 2048;
+    let size = cur > 0 ? Math.min(cur, gfxCap, 2048) : Math.min(1024, gfxCap);
     if (light.isPointLight) size = Math.min(size, 256);   // cube maps are 6 faces; keep secondary point shadows small on phones
     if (sh.mapSize && (sh.mapSize.x !== size)) { sh.mapSize.set(size, size); if (sh.map) { sh.map.dispose(); sh.map = null; } }
     const cam = sh.camera;
@@ -144,7 +145,7 @@
     const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const prev = lastSweep.get(scene);
     const interval = opts.minIntervalMs != null ? opts.minIntervalMs : 1000;
-    if (prev !== undefined && now - prev < interval && !opts.force) return S.stats(scene);
+    if (prev !== undefined && now - prev < interval && !opts.force) return null;
     lastSweep.set(scene, now);
     if (S.seen.indexOf(scene) < 0) S.seen.push(scene);
     activeScenes.add(scene);
@@ -182,13 +183,19 @@
       if (t) { scene.environment = t; if (scene.environmentIntensity == null || scene.environmentIntensity === 1) scene.environmentIntensity = opts.envIntensity != null ? opts.envIntensity : 0.6; }
     }
 
-    scene.traverse(function (o) {
-      if (!(o.isDirectionalLight || o.isSpotLight || o.isPointLight)) return;
-      if (o.userData && o.userData._dmNoShadow) return;
-      if (!o.castShadow) o.castShadow = true;
-      shadowFor(o);
-    });
-    return S.stats(scene);
+    if (!opts.skipShadowSweep) {
+      const gfxShadowsOn = !(root.GFX && root.GFX.shadows === false);
+      scene.traverse(function (o) {
+        if (!(o.isDirectionalLight || o.isSpotLight || o.isPointLight)) return;
+        if (o.userData && (o.userData._dmNoShadow || o.userData.unshadowed)) return;
+        if (o.name === 'JOTS_MoonFillPW' || o.name === 'JOTS_NatPool') return;
+        if (!gfxShadowsOn) return;
+        if (o.castShadow === false && !opts.forceAllShadows) return;
+        if (!o.castShadow) o.castShadow = true;
+        shadowFor(o);
+      });
+    }
+    return (opts.skipStats || opts.skipShadowSweep) ? null : S.stats(scene);
   };
 
   S.state = function (scene) { return scene ? (sceneStates.get(scene) || null) : null; };
@@ -204,6 +211,8 @@
     sceneStates.delete(scene);
     lastSweep.delete(scene);
     activeScenes.delete(scene);
+    const idx = S.seen.indexOf(scene);
+    if (idx >= 0) S.seen.splice(idx, 1);
   };
 
   S.disposeAll = function () {
