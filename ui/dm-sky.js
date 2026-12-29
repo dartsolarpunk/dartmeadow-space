@@ -141,6 +141,281 @@ function _dmDisc(){ if(window.dmSoftDiscTex) return window.dmSoftDiscTex(); if(w
     }
     scene.add(stars);
 
+    // ── (Cosmos Slice 2) phased moons / sibling planets + seeded nebulae and distant galaxies ──
+    // Ported from dartsolarpunk/coral (src/world/sky.js moon(): disc cover hides the stars behind the limb, 1 - cover).
+    // Ported from Radical Deepscale Visible Universe Engine (ephemeris.js phase = 0.5 * (1 + dot(bodyToStar, bodyToViewer))).
+    const cel = { api: null, state: null, inp: null, recs: null, tier: 'medium', ready: false };
+    const celTier = () => {
+      try {
+        const p = (typeof resolvePreset === 'function') ? resolvePreset() : (window.GFX && (window.GFX.resolved || window.GFX.preset));
+        if (p === 'low') return 'low';
+        if (p === 'high' || p === 'ultra') return p;
+        return 'medium';
+      } catch (e) { return 'medium'; }
+    };
+    const celSeed = () => {
+      const nm = (o.body && (o.body.name || o.body.id)) || o.style || 'world';
+      let h = 2166136261 >>> 0; const s = String(nm);
+      for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+      return h >>> 0;
+    };
+    function celEnsure() {
+      if (cel.ready) return !!cel.state;
+      cel.ready = true;
+      const api = window.DMCelestials;
+      if (!api || !api.create) return false;
+      cel.api = api;
+      cel.tier = celTier();
+      cel.state = api.create({ seed: celSeed(), tier: cel.tier });
+      const recs = [];
+      for (let i = 0; i < 32; i++) recs.push({ px: 0, py: 0, pz: 0, radius: 1, color: 0xb0b0b0, moon: false, rings: false, parent: -1, star: false, skip: false });
+      cel.recs = recs;
+      cel.inp = {
+        timeDays: 0, lat: 0, lon: 0, sunX: 0, sunY: 1, sunZ: 0, tier: cel.tier, live: false,
+        bodies: recs, nBodies: 0, vx: 0, vy: 0, vz: 0, qx: 0, qy: 0, qz: 0, qw: 1,
+        hx: 0, hy: 0, hz: 0, hostIndex: -1, hasQ: false, seed: celSeed(),
+      };
+      celBuild();
+      return true;
+    }
+    const celMoons = [];
+    let celBack = null;
+    const celQ = new THREE.Quaternion();
+    const celV = new THREE.Vector3();
+    function celBuild() {
+      const low = cel.tier === 'low';
+      const slots = low ? (cel.api.LOW_BODIES || 3) : (cel.api.MAX_BODIES || 6);
+      const moonR = R * 0.86;
+      for (let i = 0; i < slots; i++) {
+        const Uu = {
+          col: W.uniform(new THREE.Vector3(0.8, 0.78, 0.74)),
+          lit: W.uniform(new THREE.Vector3(0, 1, 0)),
+          bx: W.uniform(new THREE.Vector3(1, 0, 0)),
+          by: W.uniform(new THREE.Vector3(0, 1, 0)),
+          bz: W.uniform(new THREE.Vector3(0, 0, 1)),
+          vis: W.uniform(0),
+          ring: W.uniform(0),
+          fade: W.uniform(1),
+          day: W.uniform(1),
+        };
+        const matM = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: true, depthTest: true });
+        matM.fog = false;
+        matM.colorNode = W.Fn(() => {
+          const p = W.uv().sub(0.5).mul(2.2);
+          const l = W.length(p);
+          const disc = W.smoothstep(W.float(1.04), W.float(0.96), l);
+          const nz = W.sqrt(W.float(1).sub(l.mul(l)).max(0));
+          const ndl = p.x.mul(Uu.lit.x).add(p.y.mul(Uu.lit.y)).add(nz.mul(Uu.lit.z));
+          const lit = W.smoothstep(W.float(-0.10), W.float(0.16), ndl);
+          const limb = W.sqrt(W.float(1).sub(l).max(0)).mul(0.35).add(0.65);
+          const body = Uu.col.mul(lit.mul(0.92).add(0.045)).mul(limb);
+          const halo = W.exp(l.sub(1).max(0).mul(-3.2)).mul(W.smoothstep(W.float(2.15), W.float(1.02), l)).mul(0.22);
+          const ringBand = W.smoothstep(W.float(0.10), W.float(0.0), W.abs(p.y.mul(1.7).add(p.x.mul(0.15)))).mul(W.smoothstep(W.float(1.15), W.float(1.35), l)).mul(W.smoothstep(W.float(2.05), W.float(1.7), l)).mul(Uu.ring);
+          const rgb = body.mul(disc).add(Uu.col.mul(halo).mul(W.float(0.35).add(lit.mul(0.65)))).add(Uu.col.mul(ringBand).mul(0.55));
+          return rgb.mul(Uu.vis).mul(Uu.fade);
+        })();
+        matM.opacityNode = W.Fn(() => {
+          const p = W.uv().sub(0.5).mul(2.2);
+          const l = W.length(p);
+          const disc = W.smoothstep(W.float(1.04), W.float(0.96), l);
+          const halo = W.exp(l.sub(1).max(0).mul(-2.4)).mul(W.smoothstep(W.float(2.15), W.float(1.0), l)).mul(0.35);
+          return disc.add(halo).mul(Uu.vis).mul(Uu.fade).min(1);
+        })();
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), matM);
+        mesh.frustumCulled = false; mesh.renderOrder = -7.4; mesh.raycast = () => {};
+        mesh.visible = false;
+        mesh.userData.dmCelestial = true;
+        stars.add(mesh);
+        celMoons.push({ mesh, U: Uu, r: moonR });
+      }
+      // backdrop: nebulae + distant galaxies, locked to the star sphere so they wheel with the sidereal sky
+      const BU = {
+        day: W.uniform(1), fade: W.uniform(1), atm: W.uniform(atmos ? 1 : 0),
+        oct: W.uniform(low ? 2 : 4),
+        nNeb: W.uniform(low ? 2 : 4),
+        nGal: W.uniform(low ? 2 : 4),
+        nd: [0, 1, 2, 3].map(() => W.uniform(new THREE.Vector3(0, 1, 0))),
+        nc: [0, 1, 2, 3].map(() => W.uniform(new THREE.Vector3(0.4, 0.45, 1))),
+        nw: [0, 1, 2, 3].map(() => W.uniform(new THREE.Vector3(1, 0.6, 0.35))),
+        ns: [0, 1, 2, 3].map(() => W.uniform(0.3)),
+        gd: [0, 1, 2, 3].map(() => W.uniform(new THREE.Vector3(0, 1, 0))),
+        ga: [0, 1, 2, 3].map(() => W.uniform(new THREE.Vector3(1, 0, 0))),
+        gc: [0, 1, 2, 3].map(() => W.uniform(new THREE.Vector3(0.85, 0.88, 1))),
+        gs: [0, 1, 2, 3].map(() => W.uniform(0.06)),
+        gk: [0, 1, 2, 3].map(() => W.uniform(1)),
+      };
+      const bmat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      bmat.fog = false;
+      bmat.colorNode = W.Fn(() => {
+        const d = W.normalize(W.positionLocal);
+        const h = d.y;
+        const horiz = W.smoothstep(W.float(-0.02), W.float(0.18), h);
+        const day = BU.day;
+        // daytime: subtle but readable; night: rich. airmass-like horizon fade.
+        const nightK = W.float(1).sub(day).mul(W.float(1).sub(day));
+        const dayK = day.mul(0.16);
+        const gain = nightK.mul(0.95).add(dayK).mul(BU.fade).mul(horiz);
+        const nse = (p) => {
+          const i = W.floor(p), f = W.fract(p);
+          const u = f.mul(f).mul(W.float(3).sub(f.mul(2)));
+          const hsh = (q) => W.fract(W.sin(W.dot(q, W.vec3(127.1, 311.7, 74.7))).mul(43758.5453));
+          const n000 = hsh(i), n100 = hsh(i.add(W.vec3(1, 0, 0))), n010 = hsh(i.add(W.vec3(0, 1, 0))), n110 = hsh(i.add(W.vec3(1, 1, 0)));
+          const n001 = hsh(i.add(W.vec3(0, 0, 1))), n101 = hsh(i.add(W.vec3(1, 0, 1))), n011 = hsh(i.add(W.vec3(0, 1, 1))), n111 = hsh(i.add(W.vec3(1, 1, 1)));
+          const x00 = W.mix(n000, n100, u.x), x10 = W.mix(n010, n110, u.x), x01 = W.mix(n001, n101, u.x), x11 = W.mix(n011, n111, u.x);
+          return W.mix(W.mix(x00, x10, u.y), W.mix(x01, x11, u.y), u.z);
+        };
+        let col = W.vec3(0, 0, 0);
+        for (let k = 0; k < 4; k++) {
+          const on = W.smoothstep(W.float(k - 0.01), W.float(k + 0.01), BU.nNeb.sub(0.5).add(0.5));
+          const nd = BU.nd[k];
+          const ang = W.acos(W.dot(d, nd).clamp(-1, 1));
+          const fall = W.exp(ang.mul(ang).div(BU.ns[k].mul(BU.ns[k]).max(1e-4)).negate());
+          let f = nse(d.mul(3.1).add(k * 2.7));
+          f = f.mul(0.62).add(nse(d.mul(6.7).add(k * 1.3)).mul(0.38));
+          const f3 = nse(d.mul(13.0).add(4.2));
+          const f4 = nse(d.mul(21.0).add(8.1));
+          const detail = W.mix(f, f.mul(0.7).add(f3.mul(0.3)), W.smoothstep(W.float(2.5), W.float(3.5), BU.oct));
+          const fine = W.mix(detail, detail.mul(0.75).add(f4.mul(0.25)), W.smoothstep(W.float(3.5), W.float(4.0), BU.oct));
+          const fil = W.smoothstep(W.float(0.45), W.float(0.8), fine);
+          const neb = BU.nc[k].mul(fine.mul(0.85).add(0.15)).add(BU.nw[k].mul(fil.mul(0.65)));
+          col = col.add(neb.mul(fall).mul(on).mul(0.55));
+        }
+        for (let k = 0; k < 4; k++) {
+          const on = W.step(W.float(k + 0.5), BU.nGal);
+          const gd = BU.gd[k];
+          const mu = W.dot(d, gd);
+          const ang = W.acos(mu.clamp(-1, 1));
+          const ax = BU.ga[k];
+          const px = W.dot(d, ax);
+          const pyv = W.dot(d, W.cross(gd, ax));
+          const ell = W.sqrt(px.mul(px).add(pyv.mul(pyv).mul(W.mix(W.float(3.2), W.float(1.4), BU.gk[k]))));
+          const core = W.exp(ell.div(BU.gs[k].max(1e-4)).negate().mul(1.6));
+          const arm = W.sin(W.atan(pyv, px).mul(2).add(ell.mul(28))).mul(0.5).add(0.5);
+          const spiral = W.mix(core, core.mul(arm.mul(0.7).add(0.45)), BU.gk[k]);
+          const disk = W.exp(ang.div(BU.gs[k].mul(2.4).max(1e-4)).negate());
+          col = col.add(BU.gc[k].mul(spiral.mul(0.85).add(disk.mul(0.15))).mul(on).mul(0.9));
+        }
+        return col.mul(gain);
+      })();
+      celBack = new THREE.Mesh(new THREE.SphereGeometry(R * 0.94, low ? 24 : 32, low ? 16 : 24), bmat);
+      celBack.frustumCulled = false; celBack.renderOrder = -9.5; celBack.raycast = () => {};
+      celBack.userData.dmSkyShell = true;
+      celBack.userData.BU = BU;
+      stars.add(celBack);
+      const st = cel.state;
+      for (let k = 0; k < 4; k++) {
+        const N = st.nebulae[k], G = st.galaxies[k];
+        BU.nd[k].value.set(N.dx, N.dy, N.dz);
+        BU.nc[k].value.set(N.r, N.g, N.b);
+        BU.nw[k].value.set(N.wr, N.wg, N.wb);
+        BU.ns[k].value = N.size;
+        BU.gd[k].value.set(G.dx, G.dy, G.dz);
+        BU.ga[k].value.set(G.ax, G.ay, G.az);
+        BU.gc[k].value.set(G.r * G.bright, G.g * G.bright, G.b * G.bright);
+        BU.gs[k].value = G.size;
+        BU.gk[k].value = G.kind === 'spiral' ? 1 : 0;
+      }
+    }
+    function celGather(lat, lon, S) {
+      const inp = cel.inp;
+      inp.lat = lat || 0; inp.lon = lon || 0;
+      inp.tier = cel.tier;
+      inp.sunX = sunDir.x; inp.sunY = sunDir.y; inp.sunZ = sunDir.z;
+      if (S && S.keyDir) { inp.sunX = S.keyDir.x; inp.sunY = S.keyDir.y; inp.sunZ = S.keyDir.z; }
+      try { inp.timeDays = (window.DMTime && DMTime.days) ? DMTime.days() : ((typeof window.worldSeconds === 'function') ? window.worldSeconds() * 30 / 86400 : 0); } catch (e) { inp.timeDays = 0; }
+      inp.live = false; inp.hasQ = false; inp.nBodies = 0; inp.hostIndex = -1;
+      let list = null, host = null, pws = null, flight = null;
+      try { if (typeof celestialBodies !== 'undefined') list = celestialBodies; } catch (e) {}
+      try { if (typeof PW !== 'undefined') host = PW.body; } catch (e) {}
+      try { if (typeof _PWS !== 'undefined') pws = _PWS; } catch (e) {}
+      try { if (typeof STATE !== 'undefined' && STATE.flight) flight = STATE.flight.pos; } catch (e) {}
+      if (!list || !host || !pws || !pws.ok || !pws.Mi || !pws.Qi) return;
+      celQ.copy(pws.Mi).multiply(pws.Qi);
+      inp.qx = celQ.x; inp.qy = celQ.y; inp.qz = celQ.z; inp.qw = celQ.w; inp.hasQ = true;
+      const vp = flight || (host.mesh && host.mesh.position);
+      if (vp) { inp.vx = vp.x; inp.vy = vp.y; inp.vz = vp.z; }
+      let n = 0, hostIndex = -1;
+      const recs = cel.recs;
+      for (let i = 0; i < list.length && n < recs.length; i++) {
+        const b = list[i];
+        if (!b || !b.mesh) continue;
+        const r = recs[n];
+        const p = b.mesh.position;
+        r.px = p.x; r.py = p.y; r.pz = p.z;
+        r.radius = b.collisionRadius || b.mcRadius || 1;
+        r.color = (b.mcColor != null) ? b.mcColor : ((b.catalog && b.catalog.col != null) ? b.catalog.col : 0xb0aaa0);
+        r.moon = !!b.orbitParent;
+        r.rings = !!(b.hasRings || b.type === 'Gas Giant');
+        r.star = b.type === 'Star' || b.orbitR === 0 && !b.orbitParent;
+        r.skip = !!(b.isAsteroid || b.isComet);
+        r.parent = -1;
+        if (b === host) hostIndex = n;
+        n++;
+      }
+      // parent indices refer to list order, remap to packed order
+      let packed = 0;
+      for (let i = 0; i < list.length && packed < recs.length; i++) {
+        const b = list[i];
+        if (!b || !b.mesh) continue;
+        if (b.orbitParent) {
+          let pi = -1, qn = 0;
+          for (let j = 0; j < list.length && qn < recs.length; j++) {
+            const c = list[j];
+            if (!c || !c.mesh) continue;
+            if (c === b.orbitParent) { pi = qn; break; }
+            qn++;
+          }
+          recs[packed].parent = pi;
+        }
+        packed++;
+      }
+      // host star position: first star body, else origin
+      inp.hx = 0; inp.hy = 0; inp.hz = 0;
+      for (let i = 0; i < n; i++) if (recs[i].star) { inp.hx = recs[i].px; inp.hy = recs[i].py; inp.hz = recs[i].pz; break; }
+      inp.nBodies = n; inp.hostIndex = hostIndex;
+      inp.live = n > 1;
+      inp.seed = celSeed();
+    }
+    const celAxisX = new THREE.Vector3(), celAxisY = new THREE.Vector3(), celUp = new THREE.Vector3();
+    function celPlace(camera, day) {
+      if (!celEnsure()) return;
+      const st = cel.state;
+      const fade = ctl.fade == null ? 1 : ctl.fade;
+      if (celBack) {
+        const BU = celBack.userData.BU;
+        BU.day.value = day; BU.fade.value = fade;
+        celBack.visible = fade > 0.003;
+      }
+      for (let i = 0; i < celMoons.length; i++) {
+        const M = celMoons[i];
+        if (i >= st.count || st.vis[i] <= 0.01) { M.mesh.visible = false; continue; }
+        const i3 = i * 3;
+        const dx = st.dir[i3], dy = st.dir[i3 + 1], dz = st.dir[i3 + 2];
+        // stars group is rotated; moons are local-sky directions, so undo the star-sphere rotation
+        celV.set(dx, dy, dz).applyQuaternion(celQInv.copy(stars.quaternion).invert());
+        M.mesh.position.copy(celV).multiplyScalar(M.r);
+        M.mesh.lookAt(stars.position);
+        // billboard axes after lookAt, in the star-group local frame (plane +Z faces the camera)
+        celAxisX.set(1, 0, 0).applyQuaternion(M.mesh.quaternion);
+        celAxisY.set(0, 1, 0).applyQuaternion(M.mesh.quaternion);
+        celUp.set(0, 0, 1).applyQuaternion(M.mesh.quaternion);
+        const lx = st.litDir[i3], ly = st.litDir[i3 + 1], lz = st.litDir[i3 + 2];
+        celLit.set(lx, ly, lz).applyQuaternion(celQInv);
+        M.U.lit.value.set(celLit.dot(celAxisX), celLit.dot(celAxisY), celLit.dot(celUp));
+        M.U.col.value.set(st.col[i3], st.col[i3 + 1], st.col[i3 + 2]);
+        M.U.vis.value = st.vis[i];
+        M.U.ring.value = st.kind[i] === 'ringed' ? 1 : 0;
+        M.U.fade.value = fade;
+        M.U.day.value = day;
+        const dist = M.r;
+        const sz = 2.2 * dist * Math.tan(Math.max(0.004, st.angR[i])) * 2;
+        M.mesh.scale.set(sz, sz, 1);
+        M.mesh.visible = true;
+      }
+    }
+    const celQInv = new THREE.Quaternion();
+    const celLit = new THREE.Vector3();
+
     // ── comets and meteors ──
     const fx = new THREE.Group(); fx.renderOrder = -7; scene.add(fx);
     const streakTex = (() => {
@@ -260,6 +535,7 @@ function _dmDisc(){ if(window.dmSoftDiscTex) return window.dmSoftDiscTex(); if(w
         const day = useS ? S.day : Math.max(0, Math.min(1, (sunDir.y + 0.1) / 0.25));
         ctl.day = day; U.day.value = day; U.dir.value.copy(sunDir);
         ctl.starsLive = useS; setStarUniforms(useS ? S : null, day);
+        if (celEnsure()) { celGather(lat, lon, useS ? S : null); cel.state.update(cel.inp); }
         dome.position.copy(camera.position); stars.position.copy(camera.position); fx.position.copy(camera.position);
         // the real night sky for this hour and season: the star sphere turns about the celestial pole (which stands
         // at the site's latitude above the north horizon) by the local sidereal angle — the sun's hour angle plus its
@@ -278,6 +554,7 @@ function _dmDisc(){ if(window.dmSoftDiscTex) return window.dmSoftDiscTex(); if(w
         field.material.color.setScalar(vis); galaxy.material.color.setScalar(vis);
         bright.forEach((s) => { s.material.opacity = s.userData.base * Math.max(atmos ? 0.22 : 1, vis) * ctl.fade * (s.userData.ext == null ? 1 : s.userData.ext); });
         stars.visible = ctl.fade > 0.003;
+        if (cel.state) celPlace(camera, day);
         // meteors at night, comets now and then
         const cs = Math.floor(t / COMET_SLOT), ms = Math.floor(t / METEOR_SLOT);
         if (cs !== lastComet) {
