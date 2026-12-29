@@ -197,7 +197,7 @@
     }
     return { scene: S, items, key, rim };
   }
-  function disposeSet(X) { if (!X) return; X.items.forEach((o) => { try { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); if (o.dispose) o.dispose(); } catch (e) { } }); }
+  function disposeSet(X) { if (!X) return; try { if (W.DMSceneLight && X.scene) W.DMSceneLight.dispose(X.scene); } catch (e) { } X.items.forEach((o) => { try { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); if (o.dispose) o.dispose(); } catch (e) { } }); }
 
   // camera framing from the model itself (no per-character numbers in the registry unless it wants an override)
   function frame(M, aspect, mode) {

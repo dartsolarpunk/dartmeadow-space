@@ -7,8 +7,8 @@ let n = 0, fails = 0;
 const ok = (c, m) => { n++; if (!c) { fails++; console.log('FAIL', m); } };
 const html = rd('index.html'), hair = rd('hair_strands.js'), menu = rd('ui/dm-menuscene.js'), chars = rd('ui/dm-chars.js');
 
-ok(/DM_BUILD='v392'/.test(html), 'DM_BUILD is v392');
-ok(/dartmeadow-engine-v392/.test(rd('sw.js')), 'sw.js CACHE_NAME is v392');
+ok(/DM_BUILD='v\d+'/.test(html), 'DM_BUILD is stamped');
+ok(/dartmeadow-engine-v\d+/.test(rd('sw.js')), 'sw.js CACHE_NAME is stamped');
 
 // duplicate character mount
 ok(/CHAR\.root\.userData\._dmCharRoot\s*=\s*true/.test(html), 'CHAR.root tagged with _dmCharRoot');
@@ -44,7 +44,7 @@ ok(/ARIEL_BLACK/.test(hair) && /mat\.roughness = 0\.84/.test(hair), 'Ariel matte
 const sl = rd('ui/dm-scene-light.js');
 ok(/PMREMGenerator/.test(sl) && /scene\.environment = t/.test(sl), 'dm-scene-light builds a PMREM environment');
 ok(/o\.castShadow = true/.test(sl) && /isDirectionalLight \|\| o\.isSpotLight \|\| o\.isPointLight/.test(sl), 'shadows enabled on every directional/spot/point light');
-ok(/dm-scene-light\.js\?v=390/.test(html) && /DMSceneLight\.apply\(flightScene/.test(html), 'space gameplay applies environment + all-light shadows');
+ok(/dm-scene-light\.js\?v=\d+/.test(html) && /DMSceneLight\.apply\(flightScene/.test(html), 'space gameplay applies environment + all-light shadows');
 ok(/DMSceneLight\.apply\(S\.X\.scene/.test(rd('ui/dm-charselect.js')), 'Articren selector applies environment + all-light shadows');
 ok(!/Controls\.enableDamping\s*=\s*true/.test(html), 'OrbitControls damping stays off');
 
