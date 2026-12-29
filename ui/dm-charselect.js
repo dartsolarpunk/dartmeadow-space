@@ -128,7 +128,7 @@
     }
     if (o.hair !== false) {
       try {
-        const mod = await import(W.DM_HAIR_MODULE || new URL('hair_strands.js?v=392', D.baseURI).href);
+        const mod = await import(W.DM_HAIR_MODULE || new URL('hair_strands.js?v=399', D.baseURI).href);
         let cfg; if (def.hair.configUrl) { const r = await fetch(def.hair.configUrl); if (r.ok) cfg = await r.json(); }
         const CHAR = { root: M.root, bones: M.bones, mixer: M.mixer };
         M.charLike = CHAR;
@@ -272,14 +272,18 @@
   }
   function setCardProgress(id, p) { const el = D.querySelector('#cs-wheel .cs-card-slot[data-id="' + id + '"] .cs-spin'); if (el && !thumbFor(W.DMChars.get(id))) el.textContent = p >= 0.99 ? 'RENDERING…' : ('LOADING ' + Math.round(p * 100) + '%'); }
   function setCardLoading(id, on, failed) { const el = D.querySelector('#cs-wheel .cs-card-slot[data-id="' + id + '"] .cs-spin'); if (el && !thumbFor(W.DMChars.get(id))) el.textContent = on ? 'RENDERING…' : (failed ? 'TAP TO OPEN' : 'LOADING…'); }
+  // Batched DOM read-then-write (eliminates per-card layout thrash; frame-pacing pattern adapted from dartsolarpunk/coral)
+  const _wCx = [], _wW = [];
   function layoutWheel() {   // scroll-driven transform: the centred card is full size, the others turn away and shrink.  Runs on scroll only.  Applied to the inner .cs-card so the slot can keep the enter/leave hinge.
     const wheel = $('cs-wheel'); if (!wheel) return; const mid = wheel.scrollLeft + wheel.clientWidth / 2; let best = 0, bd = 1e9; const cs = cards();
-    cs.forEach((c, i) => {
-      const cx = c.offsetLeft + c.offsetWidth / 2, d = (cx - mid) / (c.offsetWidth + 20), ad = Math.min(1.6, Math.abs(d));
-      const face = cardFace(c);
+    const n = cs.length; _wCx.length = n; _wW.length = n;
+    for (let i = 0; i < n; i++) { const c = cs[i], w = c.offsetWidth; _wW[i] = w; _wCx[i] = c.offsetLeft + w * 0.5; }
+    for (let i = 0; i < n; i++) {
+      const cx = _wCx[i], d = (cx - mid) / (_wW[i] + 20), ad = Math.min(1.6, Math.abs(d));
+      const face = cardFace(cs[i]);
       face.style.transform = 'translateZ(' + (-ad * 90).toFixed(1) + 'px) rotateY(' + (Math.max(-1, Math.min(1, d)) * -26).toFixed(1) + 'deg) scale(' + (1 - ad * 0.1).toFixed(3) + ')'; face.style.opacity = String(Math.max(0.45, 1 - ad * 0.38));
-      if (Math.abs(cx - mid) < bd) { bd = Math.abs(cx - mid); best = i; }
-    });
+      const dist = Math.abs(cx - mid); if (dist < bd) { bd = dist; best = i; }
+    }
     activeIdx = best; cs.forEach((c, i) => { const on = i === best; c.classList.toggle('on', on); cardFace(c).classList.toggle('on', on); }); const dots = D.querySelectorAll('#cs-dots i'); dots.forEach((d, i) => d.classList.toggle('on', i === best));
     refreshFoot();
   }
@@ -395,7 +399,7 @@
     if (!S.M || !S.M.root || !R.r || D.hidden) { S.last = 0; return; }
     if (S.last && t - S.last < 30) return;                 // 30 fps cap: this is a menu
     const dt = S.last ? Math.min(0.1, (t - S.last) / 1000) : 0.016; S.last = t;
-    if (R.r._csW !== $('cs-stage').clientWidth || R.r._csH !== $('cs-stage').clientHeight) layoutStudio();
+    if (S._stageDirty) { S._stageDirty = false; const stEl = $('cs-stage'); if (stEl && (R.r._csW !== stEl.clientWidth || R.r._csH !== stEl.clientHeight)) layoutStudio(); }
     const THREE = W.THREE, M = S.M;
     try { if (W.DMSceneLight && S.X && S.X.scene) W.DMSceneLight.apply(S.X.scene, R.r, THREE); } catch (e) {}
     // orbit the camera around Y (do not spin the character root: that would fling the hair)
@@ -444,12 +448,17 @@
       S.cam.updateMatrixWorld(true);
     }
     if (S.X.world) { try { S.X.world.update(t, dt, S.cam, S._yw == null ? -S.yaw : S._yw, S.tgt, S.dragging); if (S.X.world.rescale) { S.X.world.rescale = false; layoutStudio(); } } catch (e) { log('menu world update', e && e.message); S.X.world.update = () => { }; } }
-    try { if (W.DMCharLook && S.X && S.X.scene) W.DMCharLook.tick(dt, { THREE: W.THREE, scene: S.X.scene, env: 'studio' }); } catch (e) {}
+    _csLookOpts.THREE = W.THREE; _csLookOpts.scene = S.X ? S.X.scene : null;
+    try { if (W.DMCharLook && _csLookOpts.scene) W.DMCharLook.tick(dt, _csLookOpts); } catch (e) {}
     if (S.X.world && S.X.world.render) S.X.world.render(R.r, S.X.scene, S.cam); else R.r.render(S.X.scene, S.cam);
     CS.onStudioFrame && CS.onStudioFrame(dt);
   }
+  const _csLookOpts = { THREE: null, scene: null, env: 'studio' };
   function bindStage() {
     const st = $('cs-stage'); if (!st || st._bound) return; st._bound = true;
+    // ResizeObserver avoids per-frame clientWidth/Height forced layout in studioFrame (pattern adapted from dartsolarpunk/coral)
+    if (typeof ResizeObserver !== 'undefined') { try { new ResizeObserver(() => { S._stageDirty = true; }).observe(st); } catch (e) {} }
+    W.addEventListener('resize', () => { S._stageDirty = true; });
     st.addEventListener('pointerdown', (e) => {
       if (e.button > 0) return; try { st.setPointerCapture(e.pointerId); } catch (_) { }
       S.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now() });
