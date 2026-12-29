@@ -120,7 +120,7 @@ ok(sameRef, '1000 evaluate() calls reuse state object without allocating');
 
 
 // 9. Watcher CODE NAY Blocker #1: JOTS_WATER.immersionDepth + !space guard
-ok(/!space&&window\.JOTS_WATER&&typeof window\.JOTS_WATER\.immersionDepth==='function'\)\?window\.JOTS_WATER\.immersionDepth\(PW\._camFlat\|\|cam\.position\):0/.test(html), 'index.html uses JOTS_WATER.immersionDepth(PW._camFlat||cam.position) with !space guard');
+ok(/!space&&window\.JOTS_WATER&&typeof window\.JOTS_WATER\.immersionDepth==='function'\)\?window\.JOTS_WATER\.immersionDepth\(PW\._camFlat\?PW\._camFlat\.p:cam\.position\):0/.test(html), 'index.html uses JOTS_WATER.immersionDepth(PW._camFlat?PW._camFlat.p:cam.position) with !space guard');
 ok(!/TERRAIN\.Hw\(cam\.position\.x/.test(html), 'index.html no longer uses TERRAIN.Hw for underwater depth');
 
 // 10. Watcher CODE NAY Blocker #2: viewer-relative orbital star dir & bn.rgb[0..2] bounce color
